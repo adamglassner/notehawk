@@ -35,9 +35,11 @@ public static class Screenshots
                 window.GoTo(module.Key, force: true);
                 await Capture(window, $"{n++:00}-{module.Key}-{mode.ToLowerInvariant()}");
             }
-            var (b, s, note) = SampleData.AllNotes.First(x => x.Note.Title == "Thanksgiving prep");
-            window.OpenNote(b, s, note);
-            await Capture(window, $"{n++:00}-notes-personal-{mode.ToLowerInvariant()}");
+            var welcome = NoteStore.AllNotes.First(x => x.Note.Title == "Welcome to NoteHawk").Note;
+            window.OpenNote(welcome);
+            await Capture(window, $"{n++:00}-notes-welcome-{mode.ToLowerInvariant()}");
+            window.OpenSearch("ideas");
+            await Capture(window, $"{n++:00}-search-results-{mode.ToLowerInvariant()}");
         }
         return _failures;
     }

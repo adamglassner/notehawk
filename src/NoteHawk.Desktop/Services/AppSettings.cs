@@ -22,7 +22,11 @@ public sealed class AppSettings
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
 
-    public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoteHawk");
+    /// <summary>How the note list is sorted: edited, created, oldest or title.</summary>
+    public string NoteSort { get; set; } = "edited";
+
+    /// <summary>The NoteHawk data folder (settings, notes, scratch pad). Automated test runs use a temporary folder.</summary>
+    public static string Root { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoteHawk");
     private static string FilePath => Path.Combine(Root, "settings.json");
 
     public static AppSettings Load()

@@ -4,7 +4,7 @@
 
 A free notes app for Windows from **Bytehawk Studio**, part of the Hawk suite. It works like Evernote and OneNote together: notebooks with OneNote-style section tabs and pages, an Evernote-style note list and Home dashboard, tags, tasks and search. It uses Bytehawk's Hawkline look (the same left sidebar as Guardrail EHS and WillowWallet).
 
-> **Preview (0.1.0):** this is the shell. You can browse three sample notebooks and every screen; editing, saving, search, sync and the rest are marked **coming soon**.
+> **Early version (0.2.0):** write and format notes in notebooks and sections, with checklists, a Tasks page, search, sorting and a scratch pad. Notes save automatically on your PC. Tags, images, sync and more are still **coming soon**.
 
 ## Run it
 
@@ -30,7 +30,9 @@ A free notes app for Windows from **Bytehawk Studio**, part of the Hawk suite. I
 |---|---|
 | `src/NoteHawk.Desktop` | WPF (.NET 8) app |
 | `src/NoteHawk.Desktop/Models/ModuleCatalog.cs` | every sidebar section and its planned features |
-| `src/NoteHawk.Desktop/Models/SampleData.cs` | the sample notebooks shown in the preview |
+| `src/NoteHawk.Desktop/Services/NoteStore.cs` | notebooks, sections and notes, saved to `%AppData%\NoteHawk\notes.json` |
+| `src/NoteHawk.Desktop/Views/NoteEditor.cs` | the page editor (rich text, toolbar, checklists, autosave) |
+| `src/NoteHawk.Desktop/Models/StarterContent.cs` | the notebooks created on first run |
 | `tools/make_icon.py` | draws the app icon |
 | `tools/make_icon_font.py` | builds the icon font from Fluent UI System Icons (MIT) |
 | `installer/NoteHawk.iss` | Inno Setup installer |

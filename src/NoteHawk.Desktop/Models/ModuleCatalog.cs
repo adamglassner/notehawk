@@ -24,7 +24,7 @@ public static class ModuleCatalog
         Notes,
         new()
         {
-            Key = "notebooks", Title = "Notebooks", Glyph = Ic.Notebook,
+            Key = "notebooks", Title = "Notebooks", Glyph = Ic.Notebook, IsComingSoon = false,
             Tagline = "Organize notes into notebooks, sections and section groups.",
             Description = "Notebooks hold sections, and sections hold pages, like a binder with tabbed dividers. Group notebooks into stacks, give each one a color, and move pages between sections by dragging them.",
             PrimaryAction = "New notebook",
@@ -44,7 +44,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "tasks", Title = "Tasks", Glyph = Ic.Task,
+            Key = "tasks", Title = "Tasks", Glyph = Ic.Task, IsComingSoon = false,
             Tagline = "To-dos inside your notes, with due dates and reminders.",
             Description = "Turn any line in a note into a task. See every open task from every notebook here, sorted by due date, with reminders so nothing slips.",
             PrimaryAction = "New task",
@@ -148,7 +148,7 @@ public static class ModuleCatalog
 
     public static readonly ModuleInfo Settings = new()
     {
-        Key = "settings", Title = "Settings", Glyph = Ic.Settings,
+        Key = "settings", Title = "Settings", Glyph = Ic.Settings, IsComingSoon = false,
         Tagline = "Appearance, sync, security and import.",
         Description = "Choose light or dark mode, connect to your own NoteHawk Server, lock NoteHawk with a PIN or password, and bring in notes from Evernote and OneNote.",
         PrimaryAction = "Save",
@@ -166,7 +166,13 @@ public static class ModuleCatalog
         ],
     };
 
-    public static IEnumerable<ModuleInfo> All => Sidebar.Append(Settings);
+    public static readonly ModuleInfo Search = new()
+    {
+        Key = "search", Title = "Search", Glyph = Ic.Search, IsComingSoon = false,
+        Tagline = "Search every title, page and tag.",
+    };
+
+    public static IEnumerable<ModuleInfo> All => Sidebar.Append(Settings).Append(Search);
 
     public static ModuleInfo? Find(string key) => All.FirstOrDefault(m => m.Key == key);
 }

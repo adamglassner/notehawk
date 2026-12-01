@@ -16,7 +16,8 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.6) };
     private Notebook? _pendingBook;
-    private (Section Section, Note Note)? _pendingNote;
+    private Note? _pendingNote;
+    private string _pendingSearch = "";
 
     public MainWindow()
     {
@@ -26,6 +27,7 @@ public partial class MainWindow : Window
 
         NavList.ItemsSource = ModuleCatalog.Sidebar;
         BuildNotebookList();
+        NoteStore.Changed += (_, _) => BuildNotebookList();
 
         App.ThemeChanged += OnThemeChanged;
         SourceInitialized += (_, _) => SystemTheme.ApplyTitleBar(this, App.IsDark);
@@ -78,6 +80,10 @@ public partial class MainWindow : Window
         {
             "home" => new HomeView(),
             "notes" => NotesPage(),
+            "notebooks" => new NotebooksView(),
+            "tasks" => new TasksView(),
+            "settings" => new SettingsView(),
+            "search" => new SearchView(_pendingSearch),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -85,18 +91,13 @@ public partial class MainWindow : Window
 
     private NotesView NotesPage()
     {
-        var view = new NotesView(_pendingBook);
-        if (_pendingNote is { } pending)
-        {
-            view.ShowSection(pending.Section);
-            view.ShowNote(pending.Note);
-        }
+        var view = new NotesView(_pendingBook, null, _pendingNote);
         _pendingBook = null;
         _pendingNote = null;
         return view;
     }
 
-    /// <summary>Opens the Notes screen on a notebook (sidebar notebook list, Home).</summary>
+    /// <summary>Opens the Notes screen on a notebook (sidebar notebook list, Home, Notebooks page).</summary>
     public void OpenNotebook(Notebook book)
     {
         if (PageHost.Content is NotesView view) { view.ShowBook(book); return; }
@@ -104,12 +105,52 @@ public partial class MainWindow : Window
         GoTo("notes", force: true);
     }
 
-    /// <summary>Opens the Notes screen on one note (Home tiles and pinned notes).</summary>
-    public void OpenNote(Notebook book, Section section, Note note)
+    /// <summary>Opens the Notes screen on one note (Home, search results, tasks).</summary>
+    public void OpenNote(Note note)
     {
-        _pendingBook = book;
-        _pendingNote = (section, note);
+        if (PageHost.Content is NotesView view) { view.ShowNote(note); return; }
+        _pendingNote = note;
         GoTo("notes", force: true);
+    }
+
+    /// <summary>Opens the Search page, optionally with words already typed.</summary>
+    public void OpenSearch(string query = "")
+    {
+        _pendingSearch = query;
+        GoTo("search", force: true);
+        _pendingSearch = "";
+    }
+
+    /// <summary>New note: on the Notes screen it goes in the open section, otherwise in the first notebook.</summary>
+    public Note NewNote()
+    {
+        if (PageHost.Content is not NotesView)
+        {
+            var (book, _) = NoteStore.DefaultSection();
+            _pendingBook = book;
+            GoTo("notes", force: true);
+        }
+        return ((NotesView)PageHost.Content).NewPage();
+    }
+
+    public void NewNotebook()
+    {
+        var color = NoteStore.NextColor(NoteStore.Notebooks.Select(b => b.Color));
+        if (Prompts.AskName("New notebook", "Notebooks hold sections, and sections hold pages.", "Create notebook", "", color, "Notebook") is { } r)
+            OpenNotebook(NoteStore.AddNotebook(r.Name, r.Color));
+    }
+
+    public void EditNotebook(Notebook book)
+    {
+        if (Prompts.AskName("Rename notebook", "Change the notebook's name or color.", "Save", book.Name, book.Color, "Notebook") is { } r)
+            NoteStore.UpdateNotebook(book, r.Name, r.Color);
+    }
+
+    public void DeleteNotebook(Notebook book)
+    {
+        int pages = book.NoteCount;
+        if (Prompts.Confirm("Delete notebook?", $"\"{book.Name}\" with its {book.Sections.Count} section{(book.Sections.Count == 1 ? "" : "s")} and {pages} page{(pages == 1 ? "" : "s")} will be deleted for good. This can't be undone.", "Delete notebook"))
+            NoteStore.DeleteNotebook(book);
     }
 
     public object? CurrentPage => PageHost.Content is ScrollViewer { Content: ContentControl { Content: var inner } } ? inner : PageHost.Content;
@@ -127,6 +168,7 @@ public partial class MainWindow : Window
                 Focusable = false,
                 Content = new ContentControl { MaxWidth = 1240, Content = page, Focusable = false },
             };
+        if (PageHost.Content is NotesView old) old.Editor.Flush();
         PageHost.Content = host;
         if (SelfTest.IsRunning || Screenshots.IsRunning) return;
 
@@ -140,7 +182,7 @@ public partial class MainWindow : Window
     private void BuildNotebookList()
     {
         NotebookList.Children.Clear();
-        foreach (var book in SampleData.Notebooks)
+        foreach (var book in NoteStore.Notebooks)
         {
             var row = new DockPanel();
             var count = new TextBlock { Text = book.NoteCount.ToString(), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
@@ -149,18 +191,45 @@ public partial class MainWindow : Window
             row.Children.Add(count);
             row.Children.Add(new Border { Width = 18, Margin = new Thickness(0, 0, 12, 0), Child = Ui.Dot(book.Color, 10).Also(d => d.HorizontalAlignment = HorizontalAlignment.Center) });
             row.Children.Add(new TextBlock { Text = book.Name, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-            var b = new Button { Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(14, 8, 14, 8), ToolTip = $"{book.Sections.Length} sections" };
+            var b = new Button { Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(14, 8, 14, 8), ToolTip = $"{book.Sections.Count} sections · right-click for options" };
             System.Windows.Automation.AutomationProperties.SetName(b, book.Name);
             b.Click += (_, _) => OpenNotebook(book);
+            var menu = new ContextMenu();
+            menu.Items.Add(NotesView.Item(Ic.Compose, "Rename or recolor…", () => EditNotebook(book)));
+            menu.Items.Add(NotesView.Item(Ic.Delete, "Delete notebook…", () => DeleteNotebook(book), danger: true));
+            b.ContextMenu = menu;
             NotebookList.Children.Add(b);
         }
+        if (NoteStore.Notebooks.Count == 0)
+        {
+            var empty = new TextBlock { Text = "No notebooks yet", FontSize = 12.5, Margin = new Thickness(14, 4, 0, 0) };
+            empty.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+            NotebookList.Children.Add(empty);
+        }
+    }
+
+    private System.Windows.Shapes.Rectangle? _dim;
+    private int _dimCount;
+
+    /// <summary>Darkens the window behind an open dialog.</summary>
+    public void SetDimmed(bool on)
+    {
+        _dimCount = Math.Max(0, _dimCount + (on ? 1 : -1));
+        if (_dim == null)
+        {
+            _dim = new System.Windows.Shapes.Rectangle { Fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 8, 20)), Opacity = 0, IsHitTestVisible = false };
+            Grid.SetColumnSpan(_dim, 2);
+            ((Grid)Content).Children.Add(_dim);
+        }
+        double target = _dimCount > 0 ? (App.IsDark ? 0.55 : 0.38) : 0;
+        _dim.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(170)));
     }
 
     // ----- Sidebar buttons -----
 
-    private void NewNote_Click(object sender, RoutedEventArgs e) => Toaster.Soon("New notes");
-    private void NewNotebook_Click(object sender, RoutedEventArgs e) => Toaster.Soon("New notebooks");
-    private void Search_Click(object sender, MouseButtonEventArgs e) => Toaster.Soon("Search");
+    private void NewNote_Click(object sender, RoutedEventArgs e) => NewNote();
+    private void NewNotebook_Click(object sender, RoutedEventArgs e) => NewNotebook();
+    private void Search_Click(object sender, MouseButtonEventArgs e) => OpenSearch();
     private void Settings_Click(object sender, RoutedEventArgs e) => GoTo("settings");
     private void Theme_Click(object sender, RoutedEventArgs e) => App.SetThemePreference(App.IsDark ? AppTheme.Light : AppTheme.Dark);
 
@@ -170,8 +239,8 @@ public partial class MainWindow : Window
         {
             switch (e.Key)
             {
-                case Key.N: Toaster.Soon("New notes"); e.Handled = true; break;
-                case Key.F: Toaster.Soon("Search"); e.Handled = true; break;
+                case Key.N: NewNote(); e.Handled = true; break;
+                case Key.F: OpenSearch(); e.Handled = true; break;
                 case Key.OemComma: GoTo("settings"); e.Handled = true; break;
             }
         }
@@ -239,6 +308,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (PageHost.Content is NotesView notes) notes.Editor.Flush();
+        NoteStore.SaveNow();
         var s = App.Settings;
         var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.WindowLeft = r.Left; s.WindowTop = r.Top; s.WindowWidth = r.Width; s.WindowHeight = r.Height;

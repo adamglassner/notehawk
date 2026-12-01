@@ -60,7 +60,14 @@ public partial class App : Application
             listener.Start();
         }
 
+        // Automated test runs work in a fresh temporary folder so they never touch real notes.
+        if (SelfTest.IsRunning || Screenshots.IsRunning)
+        {
+            AppSettings.Root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"NoteHawk-test-{Environment.ProcessId}");
+            try { if (System.IO.Directory.Exists(AppSettings.Root)) System.IO.Directory.Delete(AppSettings.Root, true); } catch { /* fresh enough */ }
+        }
         Settings = AppSettings.Load();
+        NoteStore.Load();
         ApplyTheme(Settings.Theme);
 
         // Last-resort safety net: report unexpected errors instead of closing the app.
@@ -86,6 +93,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (!SelfTest.IsRunning && !Screenshots.IsRunning && NoteStore.HasPendingSave) NoteStore.SaveNow();
         try { _single?.ReleaseMutex(); } catch (ApplicationException) { /* not owned */ }
         base.OnExit(e);
     }
