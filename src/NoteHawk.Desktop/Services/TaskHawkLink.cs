@@ -454,8 +454,11 @@ public static class TaskHawkLink
             page.Save();
             LocalChecked[note.Id] = note.Xaml;
             var items = Items(page.Paragraphs);
-            if (items.Any(i => i.LinkId != null && note.TaskLinks.FirstOrDefault(l => l.Id == i.LinkId) is not { Sent: true } l || l.Text != i.Text || l.Done != i.Done))
-                work = true;
+            foreach (var i in items.Where(i => i.LinkId != null))
+            {
+                var l = note.TaskLinks.FirstOrDefault(x => x.Id == i.LinkId);
+                if (l == null || !l.Sent || l.Text != i.Text || l.Done != i.Done) work = true;
+            }
         }
         return work;
     }
