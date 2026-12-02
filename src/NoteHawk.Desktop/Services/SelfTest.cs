@@ -746,10 +746,13 @@ public static class SelfTest
         });
 
         var realTaskHawk = TaskHawkLink.TaskHawkFolder;
+        Section? trips = null;
         await Check("TaskHawk: copies, every-item mode and removed items (without TaskHawk)", async () =>
         {
             TaskHawkLink.TaskHawkFolder = Path.Combine(AppSettings.Root, "no-taskhawk");
-            var page = NoteStore.AddNote(section!, "Packing list");
+            var tb = NoteStore.AddNotebook("TaskHawk test", "#3FA7D6");
+            trips = NoteStore.AddSection(tb, "Trips", "#2EB67D");
+            var page = NoteStore.AddNote(trips, "Packing list");
             window.OpenNote(page);
             await Idle();
             var editor = Notes(window).Editor;
@@ -803,7 +806,8 @@ public static class SelfTest
                 TaskHawkLink.ModeChanged();
                 Expect(await TaskHawkLink.LinkAsync(), "linking refused: " + TaskHawkLink.Status + " " + TaskHawkLink.Problem);
 
-                var page = NoteStore.AddNote(section!, "Lake trip");
+                var tb = NoteStore.Notebooks.FirstOrDefault(b => b.Name == "TaskHawk test") ?? NoteStore.AddNotebook("TaskHawk test", "#3FA7D6");
+                var page = NoteStore.AddNote(tb.Sections.FirstOrDefault() ?? NoteStore.AddSection(tb, "Trips", "#2EB67D"), "Lake trip");
                 page.TaskListId = "new:Lake trip";
                 window.OpenNote(page);
                 await Idle();
