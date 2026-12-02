@@ -126,6 +126,23 @@ jobs:
             dist/NoteHawk-*-Setup.exe
             dist/NoteHawk-*-win-x64.zip
 
+      - name: Share the TaskHawk test pictures (ci-shots branch, for reviewing)
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path test-shots)) { exit 0 }
+          $dir = Join-Path $env:RUNNER_TEMP 'ci-shots'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item test-shots/* $dir
+          Set-Location $dir
+          git init -q -b ci-shots
+          git config user.name 'github-actions'; git config user.email 'github-actions@users.noreply.github.com'
+          "commit=$env:GITHUB_SHA" | Out-File status.txt
+          git add -A; git commit -qm "Test pictures for $env:GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots
+          if ($LASTEXITCODE -ne 0) { Write-Host '::warning::Could not share test pictures' }
+          exit 0
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
