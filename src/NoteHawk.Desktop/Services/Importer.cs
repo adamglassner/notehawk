@@ -457,7 +457,7 @@ public static class Importer
                 {
                     case W.Run r: ReadRun(r, para); break;
                     case W.Hyperlink h: Inlines(h, para); break;
-                    case W.SimpleField or W.InsertedRun or W.SdtRun or W.SmartTagRun:
+                    case W.SimpleField or W.InsertedRun or W.SdtRun:
                         Inlines(el, para);
                         break;
                     case W.SdtContentRun sc: Inlines(sc, para); break;
