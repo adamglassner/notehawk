@@ -729,11 +729,225 @@ public static class SelfTest
             await Idle();
         });
 
+        await Check("TaskHawk: link ids are saved with the page", async () =>
+        {
+            var doc = new FlowDocument();
+            var a = new Paragraph(new Run($"{NoteFormat.Open} Tent"));
+            TaskHawkLink.SetTag(a, "abc123");
+            doc.Blocks.Add(a);
+            doc.Blocks.Add(new Paragraph(new Run("Not a task")));
+            doc.Blocks.Add(new Paragraph(new Run($"{NoteFormat.Done} Lantern")) { Tag = TaskHawkLink.OptOutTag });
+            var back = NoteEditor.LoadDocument(NoteEditor.SaveDocument(doc));
+            var items = TaskHawkLink.Items(back);
+            Expect(items.Count == 2, $"{items.Count} items");
+            Expect(items[0].LinkId == "abc123" && items[0].Text == "Tent" && !items[0].Done, "first item: " + items[0]);
+            Expect(items[1].LinkId == null && items[1].OptedOut && items[1].Done && items[1].Index == 1, "second item: " + items[1]);
+            await Idle();
+        });
+
+        await Check("TaskHawk: copies, every-item mode and removed items (without TaskHawk)", async () =>
+        {
+            TaskHawkLink.TaskHawkFolder = Path.Combine(AppSettings.Root, "no-taskhawk");
+            var page = NoteStore.AddNote(section!, "Packing list");
+            window.OpenNote(page);
+            await Idle();
+            var editor = Notes(window).Editor;
+            var doc = editor.Body.Document;
+            doc.Blocks.Clear();
+            var tent = new Paragraph(new Run($"{NoteFormat.Open} Tent"));
+            var copy = new Paragraph(new Run($"{NoteFormat.Open} Tent poles"));
+            TaskHawkLink.SetTag(tent, "dup1");
+            TaskHawkLink.SetTag(copy, "dup1");
+            doc.Blocks.Add(tent);
+            doc.Blocks.Add(copy);
+            doc.Blocks.Add(new Paragraph(new Run($"{NoteFormat.Open} Lantern")));
+            page.TaskLinks.Add(new TaskLink { Id = "dup1", Text = "Tent", TaskUpdated = "2026-01-01T00:00:00Z" });
+            editor.Flush();
+            App.Settings.TaskHawkMode = TaskHawkModes.Picked;
+            TaskHawkLink.ModeChanged();
+            await TaskHawkLink.SyncNowAsync();
+            Expect(TaskHawkLink.Status == TaskHawkLink.State.NotInstalled, "status " + TaskHawkLink.Status);
+            var items = TaskHawkLink.Items(doc);
+            Expect(items[0].LinkId == "dup1" && items[1].LinkId == null, "the copy kept the id");
+            Expect(items[2].LinkId == null, "picked mode linked an item by itself");
+
+            App.Settings.TaskHawkMode = TaskHawkModes.Every;
+            TaskHawkLink.ModeChanged();
+            await TaskHawkLink.SyncNowAsync();
+            items = TaskHawkLink.Items(doc);
+            Expect(items.All(i => i.LinkId != null) && items.Select(i => i.LinkId).Distinct().Count() == 3, "every item not linked");
+            Expect(page.TaskLinks.Count == 3, $"{page.TaskLinks.Count} links");
+
+            // Removing the sent item asks; the unsent ones just go
+            doc.Blocks.Remove(tent);
+            editor.Flush();
+            await TaskHawkLink.SyncNowAsync();
+            Expect(page.TaskLinks.Single(l => l.Id == "dup1").Orphan, "removed item not noticed");
+            await Idle();
+            await Shot(window, "notehawk-removed-linked-item");
+            TaskHawkLink.ResolveOrphans(page, deleteTasks: true);
+            Expect(App.Settings.TaskHawkPending.TryGetValue("dup1", out var del) && del, "delete not queued");
+            App.Settings.TaskHawkPending.Clear();
+            App.Settings.TaskHawkMode = TaskHawkModes.Off;
+            TaskHawkLink.ModeChanged();
+            TaskHawkLink.TaskHawkFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TaskHawk");
+        });
+
+        if (Environment.GetEnvironmentVariable("NOTEHAWK_TEST_TASKHAWK") == "1")
+        {
+            await Check("TaskHawk: link with a real TaskHawk, both ways", async () =>
+            {
+                Expect(TaskHawkLink.Installed, "TaskHawk's linking.json not found");
+                App.Settings.TaskHawkMode = TaskHawkModes.Picked;
+                TaskHawkLink.ModeChanged();
+                Expect(await TaskHawkLink.LinkAsync(), "linking refused: " + TaskHawkLink.Status + " " + TaskHawkLink.Problem);
+
+                var page = NoteStore.AddNote(section!, "Lake trip");
+                page.TaskListId = "new:Lake trip";
+                window.OpenNote(page);
+                await Idle();
+                var editor = Notes(window).Editor;
+                var doc = editor.Body.Document;
+                doc.Blocks.Clear();
+                doc.Blocks.Add(new Paragraph(new Run("Things to bring")) { FontWeight = FontWeights.Bold });
+                var tent = new Paragraph(new Run($"{NoteFormat.Open} Tent"));
+                var lantern = new Paragraph(new Run($"{NoteFormat.Open} Lantern"));
+                var sunscreen = new Paragraph(new Run($"{NoteFormat.Open} Sunscreen"));
+                doc.Blocks.Add(tent);
+                doc.Blocks.Add(lantern);
+                doc.Blocks.Add(sunscreen);
+                editor.Flush();
+                await editor.LinkItemAsync(tent);
+                await editor.LinkItemAsync(lantern);
+                var tentLink = page.TaskLinks.First(l => l.Text == "Tent");
+                Expect(tentLink.Sent && page.TaskLinks.Count == 2, $"not sent: {TaskHawkLink.StatusText}");
+                var tasks = await Remote();
+                var t = tasks.First(x => x["link_id"]!.GetValue<string>() == tentLink.Id);
+                Expect(t["list"]!.GetValue<string>() == "Lake trip" && t["title"]!.GetValue<string>() == "Tent", "task in TaskHawk: " + t.ToJsonString());
+
+                // Changed here → TaskHawk
+                new TextRange(tent.ContentStart, tent.ContentEnd).Text = $"{NoteFormat.Done} Big tent";
+                editor.Flush();
+                await TaskHawkLink.SyncNowAsync();
+                t = (await Remote()).First(x => x["link_id"]!.GetValue<string>() == tentLink.Id);
+                Expect(t["title"]!.GetValue<string>() == "Big tent" && t["completed"]!.GetValue<bool>(), "TaskHawk didn't get the change: " + t.ToJsonString());
+
+                // Changed in TaskHawk → here (another device changing it looks the same)
+                await Task.Delay(50);
+                await Put("tasks/" + tentLink.Id, new { completed = false, title = "Big tent and poles" });
+                await TaskHawkLink.SyncNowAsync();
+                var item = TaskHawkLink.Items(doc).First(i => i.LinkId == tentLink.Id);
+                Expect(!item.Done && item.Text == "Big tent and poles", $"note didn't get TaskHawk's change: {item.Text} {item.Done}");
+
+                // Deleted in TaskHawk → the line stays, unlinked
+                var lanternLink = page.TaskLinks.First(l => l.Text == "Lantern");
+                await Send("DELETE", "tasks/" + lanternLink.Id);
+                await TaskHawkLink.SyncNowAsync();
+                Expect(!page.TaskLinks.Any(l => l.Id == lanternLink.Id) && TaskHawkLink.Items(doc).Any(i => i.Text == "Lantern" && i.LinkId == null), "deleted task not unlinked");
+
+                // A whole page: every item, including new ones
+                await editor.ToggleLinkAllAsync(page);
+                Expect(page.LinkAll && page.TaskLinks.Count == 3 && page.TaskLinks.All(l => l.Sent), $"whole page: {page.TaskLinks.Count} links");
+                doc.Blocks.Add(new Paragraph(new Run($"{NoteFormat.Open} Fishing rod")));
+                editor.Flush();
+                await TaskHawkLink.SyncNowAsync();
+                Expect(page.TaskLinks.Count == 4 && (await Remote()).Count(x => x["deleted"]!.GetValue<bool>() == false) >= 4, "new item on a linked page not sent");
+
+                // Removed here → asked → deleted in TaskHawk too
+                var sun = page.TaskLinks.First(l => l.Text == "Sunscreen");
+                doc.Blocks.Remove(sunscreen);
+                editor.Flush();
+                await TaskHawkLink.SyncNowAsync();
+                Expect(sun.Orphan, "removed item not noticed");
+                TaskHawkLink.ResolveOrphans(page, deleteTasks: true);
+                await TaskHawkLink.SyncNowAsync();
+                Expect((await Remote()).First(x => x["link_id"]!.GetValue<string>() == sun.Id)["deleted"]!.GetValue<bool>(), "task not deleted in TaskHawk");
+                Expect(App.Settings.TaskHawkPending.Count == 0, "pending not sent");
+
+                // Pictures: the tags, light and dark, and Settings
+                foreach (var l in page.TaskLinks) { l.Due = DateTime.Today.AddDays(2).ToString("yyyy-MM-dd"); }
+                page.TaskLinks.First().Due = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
+                page.TaskLinks.Last().Due = null;
+                editor.RefreshTaskHawk();
+                await Idle();
+                await Shot(window, "notehawk-linked-page-light");
+                App.ApplyTheme(AppTheme.Dark);
+                editor.RefreshTaskHawk();
+                await Idle();
+                await Shot(window, "notehawk-linked-page-dark");
+                window.GoTo("tasks", force: true);
+                await Idle();
+                await Shot(window, "notehawk-tasks-page-dark");
+                window.GoTo("settings", force: true);
+                await Idle();
+                await Shot(window, "notehawk-settings-taskhawk-dark");
+                App.ApplyTheme(AppTheme.Light);
+                window.GoTo("settings", force: true);
+                await Idle();
+                await Shot(window, "notehawk-settings-taskhawk-light");
+
+                // notehawk:// links open the page
+                window.GoTo("home", force: true);
+                await Idle();
+                App.OpenLink(TaskHawkLink.Url(page, page.TaskLinks.First()));
+                await Idle();
+                Expect(Notes(window).Current == page, "notehawk:// link didn't open the page");
+
+                App.Settings.TaskHawkMode = TaskHawkModes.Off;
+                TaskHawkLink.ModeChanged();
+            });
+        }
+
         await Check("toast", async () => { Toaster.Soon("Self-test"); await Idle(); });
 
         Lines.Add(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");
         try { File.WriteAllLines(OutputFile!, Lines); } catch { /* nothing else we can do */ }
         try { Directory.Delete(AppSettings.Root, true); } catch { /* temp folder */ }
         return _failures;
+    }
+    // ----- TaskHawk test helpers (the same private API NoteHawk uses) -----
+
+    private static readonly System.Net.Http.HttpClient TestHttp = new();
+
+    private static async Task<(int, System.Text.Json.Nodes.JsonNode?)> Send(string method, string path, object? body = null)
+    {
+        var info = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(TaskHawkLink.TaskHawkFolder, "linking.json")))!;
+        using var req = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(method), $"http://localhost:{info["port"]!.GetValue<int>()}/link/{path}");
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", App.Settings.TaskHawkToken);
+        if (body != null) req.Content = new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json");
+        using var res = await TestHttp.SendAsync(req);
+        var text = await res.Content.ReadAsStringAsync();
+        return ((int)res.StatusCode, string.IsNullOrWhiteSpace(text) ? null : System.Text.Json.Nodes.JsonNode.Parse(text));
+    }
+
+    private static async Task Put(string path, object body)
+    {
+        var (code, json) = await Send("PUT", path, body);
+        Expect(code == 200, $"PUT {path}: {code} {json?.ToJsonString()}");
+    }
+
+    private static async Task<List<System.Text.Json.Nodes.JsonNode>> Remote()
+    {
+        var (code, json) = await Send("GET", "tasks");
+        Expect(code == 200 && json is System.Text.Json.Nodes.JsonArray, $"GET tasks: {code}");
+        return ((System.Text.Json.Nodes.JsonArray)json!).Select(x => x!).ToList();
+    }
+
+    /// <summary>Saves a picture of the window to NOTEHAWK_TEST_SHOTS (CI uploads them).</summary>
+    private static async Task Shot(Window window, string name)
+    {
+        var folder = Environment.GetEnvironmentVariable("NOTEHAWK_TEST_SHOTS");
+        if (string.IsNullOrEmpty(folder)) return;
+        await Idle();
+        await Task.Delay(200);
+        await Idle();
+        Directory.CreateDirectory(folder);
+        var root = (FrameworkElement)window.Content;
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(root);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var f = File.Create(Path.Combine(folder, name + ".png"));
+        png.Save(f);
     }
 }

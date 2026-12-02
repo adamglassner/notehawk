@@ -4,7 +4,7 @@
 
 A free notes app for Windows from **Bytehawk Studio**, part of the Hawk suite. It works like Evernote and OneNote together: notebooks with OneNote-style section tabs and pages, an Evernote-style note list and Home dashboard, tags, tasks and search. It uses Bytehawk's Hawkline look (the same left sidebar as Guardrail EHS and WillowWallet).
 
-> **Early version (0.4.0):** notebooks (in stacks), section groups, sections and pages with subpages; pictures, checklists, links between pages, an outline with folding, tags, favorites, saved searches and an archive. Import from Evernote, OneNote and Word; export to Word and PDF. Notes save automatically on your PC. Tables, sync and more are still **coming soon**.
+> **Early version (0.5.0):** notebooks (in stacks), section groups, sections and pages with subpages; pictures, checklists you can link to TaskHawk tasks, links between pages, an outline with folding, tags, favorites, saved searches and an archive. Import from Evernote, OneNote and Word; export to Word and PDF. Notes save automatically on your PC. Tables, sync and more are still **coming soon**.
 
 ## Run it
 

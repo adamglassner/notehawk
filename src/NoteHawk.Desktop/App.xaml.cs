@@ -21,6 +21,11 @@ public partial class App : Application
     /// <summary>Optional first page from the command line: <c>NoteHawk.exe --page notes</c>.</summary>
     public static string? StartPage { get; private set; }
 
+    /// <summary>A notehawk://open?note=…&amp;item=… link to open once the window is up (from TaskHawk's Open note).</summary>
+    public static string? StartLink { get; private set; }
+
+    private static string HandoffFile => System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NoteHawk-open-link.txt");
+
     /// <summary>"0.1.0", from the &lt;Version&gt; in the .csproj (set by build.ps1 / CI).</summary>
     public static string VersionText { get; } = GetVersion();
 
@@ -40,6 +45,7 @@ public partial class App : Application
             if (e.Args[i] == "--screenshots") Screenshots.OutputFolder = e.Args[i + 1];
             if (e.Args[i] == "--page") StartPage = e.Args[i + 1].ToLowerInvariant();
         }
+        StartLink = e.Args.FirstOrDefault(a => a.StartsWith("notehawk:", StringComparison.OrdinalIgnoreCase));
 
         // One NoteHawk at a time: a second launch brings the running one to the front.
         if (!SelfTest.IsRunning && !Screenshots.IsRunning)
@@ -48,6 +54,7 @@ public partial class App : Application
             _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\NoteHawk.Show");
             if (!first)
             {
+                if (StartLink != null) try { System.IO.File.WriteAllText(HandoffFile, StartLink); } catch { }
                 _showSignal.Set();
                 Shutdown();
                 return;
@@ -55,7 +62,20 @@ public partial class App : Application
             var listener = new Thread(() =>
             {
                 while (_showSignal.WaitOne())
-                    Current.Dispatcher.BeginInvoke(() => NoteHawk.MainWindow.Instance?.BringToFront());
+                    Current.Dispatcher.BeginInvoke(() =>
+                    {
+                        NoteHawk.MainWindow.Instance?.BringToFront();
+                        try
+                        {
+                            if (System.IO.File.Exists(HandoffFile))
+                            {
+                                var link = System.IO.File.ReadAllText(HandoffFile);
+                                System.IO.File.Delete(HandoffFile);
+                                OpenLink(link);
+                            }
+                        }
+                        catch { }
+                    });
             }) { IsBackground = true, Name = "NoteHawk show listener" };
             listener.Start();
         }
@@ -89,6 +109,45 @@ public partial class App : Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+
+        if (!SelfTest.IsRunning && !Screenshots.IsRunning) RegisterLinks();
+        TaskHawkLink.Start();
+        if (StartLink != null) window.Dispatcher.BeginInvoke(() => OpenLink(StartLink), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>notehawk:// links (TaskHawk's Open note button) open NoteHawk. Per user, no administrator needed.</summary>
+    private static void RegisterLinks()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return;
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\notehawk");
+            key.SetValue("", "URL:NoteHawk");
+            key.SetValue("URL Protocol", "");
+            using var icon = key.CreateSubKey("DefaultIcon");
+            icon.SetValue("", $"\"{exe}\",0");
+            using var cmd = key.CreateSubKey(@"shell\open\command");
+            var want = $"\"{exe}\" \"%1\"";
+            if (cmd.GetValue("") as string != want) cmd.SetValue("", want);
+        }
+        catch { /* links from TaskHawk just won't open NoteHawk */ }
+    }
+
+    /// <summary>Opens the page (and item) a notehawk://open?note=…&amp;item=… link points to.</summary>
+    public static void OpenLink(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || !uri.Scheme.Equals("notehawk", StringComparison.OrdinalIgnoreCase)) return;
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        if (!Guid.TryParse(query["note"], out var id)) return;
+        var note = NoteStore.AllNotes.Select(x => x.Note).FirstOrDefault(n => n.Id == id);
+        if (note == null) { Toaster.Show("That page isn't in NoteHawk any more."); return; }
+        var w = NoteHawk.MainWindow.Instance;
+        if (w == null) return;
+        w.BringToFront();
+        w.OpenNote(note);
+        if (query["item"] is { Length: > 0 } item)
+            w.Dispatcher.BeginInvoke(() => TaskHawkLink.OpenEditor(note)?.FocusLink(item), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
     protected override void OnExit(ExitEventArgs e)

@@ -10,6 +10,13 @@ public static class AppTheme
     public const string Dark = "Dark";
 }
 
+public static class TaskHawkModes
+{
+    public const string Off = "off";
+    public const string Picked = "picked";
+    public const string Every = "every";
+}
+
 /// <summary>Per-user preferences saved to %AppData%\NoteHawk\settings.json.</summary>
 public sealed class AppSettings
 {
@@ -49,6 +56,17 @@ public sealed class AppSettings
         if (RecentColors.Count > 12) RecentColors.RemoveRange(12, RecentColors.Count - 12);
         Save();
     }
+
+    // ----- TaskHawk linking (0.4) -----
+    /// <summary>off, picked (only the items I pick) or every (every checklist item).</summary>
+    public string TaskHawkMode { get; set; } = TaskHawkModes.Off;
+    public string? TaskHawkToken { get; set; }
+    /// <summary>Where new pages' tasks go in "every item" mode ("" = TaskHawk's Tasks).</summary>
+    public string TaskHawkListId { get; set; } = "";
+    public string TaskHawkListName { get; set; } = "Tasks";
+    public bool TaskHawkAutoStart { get; set; } = true;
+    /// <summary>Linked tasks to delete or let go of, waiting for TaskHawk (link id → delete the task?).</summary>
+    public Dictionary<string, bool> TaskHawkPending { get; set; } = [];
 
     /// <summary>The NoteHawk data folder (settings, notes, scratch pad). Automated test runs use a temporary folder.</summary>
     public static string Root { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoteHawk");

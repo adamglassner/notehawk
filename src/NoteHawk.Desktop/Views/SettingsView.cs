@@ -13,7 +13,7 @@ public sealed class SettingsView : UserControl
     {
         var root = new StackPanel { MaxWidth = 880, HorizontalAlignment = HorizontalAlignment.Left };
         root.Children.Add(new TextBlock { Text = "Settings", Style = Ui.S("PageTitle") });
-        root.Children.Add(new TextBlock { Text = "Appearance, your notes and what's coming next.", Style = Ui.S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 22) });
+        root.Children.Add(new TextBlock { Text = "Appearance, TaskHawk, your notes and what's coming next.", Style = Ui.S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 22) });
 
         // Appearance
         var look = new StackPanel();
@@ -30,6 +30,9 @@ public sealed class SettingsView : UserControl
         look.Children.Add(chips);
         look.Children.Add(Ui.Wrap("Match Windows follows the light or dark setting in Windows Settings › Personalization › Colors.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 8, 0, 0)));
         root.Children.Add(Ui.Card(look).Also(c => c.Margin = new Thickness(0, 0, 0, 16)));
+
+        // TaskHawk
+        root.Children.Add(new TaskHawkCard());
 
         // Your notes
         var data = new StackPanel();
