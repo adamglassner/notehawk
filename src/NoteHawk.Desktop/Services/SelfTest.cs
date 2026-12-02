@@ -745,6 +745,7 @@ public static class SelfTest
             await Idle();
         });
 
+        var realTaskHawk = TaskHawkLink.TaskHawkFolder;
         await Check("TaskHawk: copies, every-item mode and removed items (without TaskHawk)", async () =>
         {
             TaskHawkLink.TaskHawkFolder = Path.Combine(AppSettings.Root, "no-taskhawk");
@@ -768,7 +769,7 @@ public static class SelfTest
             await TaskHawkLink.SyncNowAsync();
             Expect(TaskHawkLink.Status == TaskHawkLink.State.NotInstalled, "status " + TaskHawkLink.Status);
             var items = TaskHawkLink.Items(doc);
-            Expect(items[0].LinkId == "dup1" && items[1].LinkId == null, "the copy kept the id");
+            Expect(items[0].LinkId == "dup1" && items[1].LinkId == null, $"the copy kept the id: {string.Join(", ", items.Select(i => i.Text + "=" + i.LinkId))}; editor found: {TaskHawkLink.OpenEditor(page) != null}; saved: {page.Xaml.Contains("th:dup1")}");
             Expect(items[2].LinkId == null, "picked mode linked an item by itself");
 
             App.Settings.TaskHawkMode = TaskHawkModes.Every;
@@ -788,10 +789,10 @@ public static class SelfTest
             TaskHawkLink.ResolveOrphans(page, deleteTasks: true);
             Expect(App.Settings.TaskHawkPending.TryGetValue("dup1", out var del) && del, "delete not queued");
             App.Settings.TaskHawkPending.Clear();
-            App.Settings.TaskHawkMode = TaskHawkModes.Off;
-            TaskHawkLink.ModeChanged();
-            TaskHawkLink.TaskHawkFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TaskHawk");
         });
+        App.Settings.TaskHawkMode = TaskHawkModes.Off;
+        TaskHawkLink.ModeChanged();
+        TaskHawkLink.TaskHawkFolder = realTaskHawk;
 
         if (Environment.GetEnvironmentVariable("NOTEHAWK_TEST_TASKHAWK") == "1")
         {
