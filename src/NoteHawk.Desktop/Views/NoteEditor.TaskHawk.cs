@@ -214,19 +214,22 @@ public sealed partial class NoteEditor
         var note = Note!;
         var dock = new DockPanel();
         dock.Children.Add(Ui.Icon(Ic.Task, 16, "Brush.Accent").Also(i => { i.Margin = new Thickness(0, 2, 12, 0); i.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(i, Dock.Left); }));
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        var body = new StackPanel();
+        body.Children.Add(new TextBlock
+        {
+            Text = orphans.Count == 1 ? $"You removed “{Trim(orphans[0].Text)}”, which is a TaskHawk task" : $"You removed {orphans.Count} items that are TaskHawk tasks",
+            FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+        }.Also(t => t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text")));
+        body.Children.Add(Ui.Wrap(orphans.Count == 1 ? "Delete it in TaskHawk too, or keep it there? Undo brings the line back, still linked." : "Delete them in TaskHawk too, or keep them there? Undo brings the lines back, still linked.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 2, 0, 10)));
+        var buttons = new WrapPanel();
         var keep = new Button { Style = Ui.S("GhostButton"), Content = "Keep in TaskHawk", Padding = new Thickness(12, 5, 12, 5), MinHeight = 30, Margin = new Thickness(0, 0, 8, 0) };
         var del = new Button { Style = Ui.S("PrimaryButton"), Content = orphans.Count == 1 ? "Delete the task too" : "Delete the tasks too", Padding = new Thickness(12, 5, 12, 5), MinHeight = 30 };
         keep.Click += (_, _) => { TaskHawkLink.ResolveOrphans(note, deleteTasks: false); Toaster.Show("Kept in TaskHawk"); };
-        del.Click += (_, _) => { TaskHawkLink.ResolveOrphans(note, deleteTasks: true); Toaster.Show(orphans.Count == 1 ? "Deleted in TaskHawk too" : "Deleted in TaskHawk too"); };
+        del.Click += (_, _) => { TaskHawkLink.ResolveOrphans(note, deleteTasks: true); Toaster.Show("Deleted in TaskHawk too"); };
         buttons.Children.Add(keep);
         buttons.Children.Add(del);
-        DockPanel.SetDock(buttons, Dock.Right);
-        dock.Children.Add(buttons);
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Text(orphans.Count == 1 ? $"You removed “{Trim(orphans[0].Text)}”, which is a TaskHawk task" : $"You removed {orphans.Count} items that are TaskHawk tasks", size: 13.5, weight: FontWeights.SemiBold));
-        text.Children.Add(Ui.Wrap("Delete it in TaskHawk too, or keep it there? (Undo brings the line back, still linked.)", muted: true, size: 12.5));
-        dock.Children.Add(text);
+        body.Children.Add(buttons);
+        dock.Children.Add(body);
         _orphanBar.Child = dock;
         _orphanBar.Visibility = Visibility.Visible;
     }
