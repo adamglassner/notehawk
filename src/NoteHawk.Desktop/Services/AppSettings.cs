@@ -25,6 +25,17 @@ public sealed class AppSettings
     /// <summary>How the note list is sorted: edited, created, oldest or title.</summary>
     public string NoteSort { get; set; } = "edited";
 
+    /// <summary>Colors picked in the color picker, newest first (#RRGGBB).</summary>
+    public List<string> RecentColors { get; set; } = [];
+
+    public void AddRecentColor(string hex)
+    {
+        RecentColors.RemoveAll(c => string.Equals(c, hex, StringComparison.OrdinalIgnoreCase));
+        RecentColors.Insert(0, hex.ToUpperInvariant());
+        if (RecentColors.Count > 12) RecentColors.RemoveRange(12, RecentColors.Count - 12);
+        Save();
+    }
+
     /// <summary>The NoteHawk data folder (settings, notes, scratch pad). Automated test runs use a temporary folder.</summary>
     public static string Root { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoteHawk");
     private static string FilePath => Path.Combine(Root, "settings.json");

@@ -14,7 +14,7 @@
     <Authors>Bytehawk Studio</Authors>
     <Description>NoteHawk: notebooks, sections and pages for everything you want to remember.</Description>
     <!-- Releasing: change this and push to main. CI builds, tests and publishes GitHub Release v<Version>. -->
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Copyright>© 2026 Bytehawk Studio</Copyright>
     <!-- Lets the project at least restore/compile on non-Windows machines; the app itself is Windows-only. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -26,6 +26,13 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Import: Evernote/OneNote web pages (HTML), Word files. Export: Word and PDF. -->
+    <PackageReference Include="HtmlAgilityPack" Version="1.11.61" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.0.2" />
+    <PackageReference Include="PDFsharp-MigraDoc-WPF" Version="6.1.1" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\notehawk.ico" />

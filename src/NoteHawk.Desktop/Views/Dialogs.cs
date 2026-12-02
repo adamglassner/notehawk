@@ -33,8 +33,38 @@ public sealed class NameColorDialog : DialogShell
             swatch.Checked += (_, _) => ColorHex = hex;
             _colors.Children.Add(swatch);
         }
+        // Custom color: the full color picker. Shown as its own swatch once picked.
+        var custom = new RadioButton
+        {
+            GroupName = "color", Width = 34, Height = 34, Margin = new Thickness(0, 0, 8, 8), Cursor = Cursors.Hand, FocusVisualStyle = null,
+            ToolTip = "Pick any color…", Template = SwatchTemplate(),
+        };
+        bool isCustom = !StarterContent.Palette.Contains(color, StringComparer.OrdinalIgnoreCase);
+        custom.Background = isCustom ? (Brush)new BrushConverter().ConvertFromString(color)! : RainbowBrush();
+        custom.IsChecked = isCustom;
+        custom.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var start = ColorPickerDialog.TryParseHex(ColorHex, out var c) ? c : Colors.MediumPurple;
+            if (ColorPickerDialog.Pick($"{what} color", start) is Color picked)
+            {
+                ColorHex = $"#{picked.R:X2}{picked.G:X2}{picked.B:X2}";
+                custom.Background = new SolidColorBrush(picked);
+                custom.IsChecked = true;
+            }
+        };
+        System.Windows.Automation.AutomationProperties.SetName(custom, "Custom color");
+        _colors.Children.Add(custom);
         AddField($"{what} color", _colors);
         Loaded += (_, _) => { _name.Focus(); _name.SelectAll(); };
+    }
+
+    private static Brush RainbowBrush()
+    {
+        var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        string[] stops = ["#FF5A5A", "#FFC23D", "#3DDC84", "#3DA9FF", "#B36BFF"];
+        for (int i = 0; i < stops.Length; i++) b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(stops[i]), i / (stops.Length - 1.0)));
+        return b;
     }
 
     private static ControlTemplate SwatchTemplate()

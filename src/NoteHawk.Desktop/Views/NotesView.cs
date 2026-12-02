@@ -183,9 +183,13 @@ public sealed class NotesView : UserControl
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Ic.BookAdd, "New notebook…", () => MainWindow.Instance?.NewNotebook()));
+        menu.Items.Add(Item(Ic.Import, "Import notes…", () => ImportDialog.Run(into: Book)));
         if (Book != null)
         {
             var book = Book;
+            menu.Items.Add(new Separator());
+            foreach (var mi in ExportUi.Items(() => book.Sections.SelectMany(s => NoteStore.Sorted(s.Notes, App.Settings.NoteSort)).ToList(), "notebook", book.Name)) menu.Items.Add(mi);
+            menu.Items.Add(new Separator());
             menu.Items.Add(Item(Ic.Compose, "Rename notebook…", () => MainWindow.Instance?.EditNotebook(book)));
             menu.Items.Add(Item(Ic.Delete, "Delete notebook…", () => MainWindow.Instance?.DeleteNotebook(book), danger: true));
         }
@@ -248,6 +252,9 @@ public sealed class NotesView : UserControl
         var menu = new ContextMenu();
         menu.Items.Add(Item(Ic.NoteAdd, "New page here", () => { ShowSection(section); NewPage(); }));
         menu.Items.Add(Item(Ic.Compose, "Rename or recolor…", () => EditSection(section)));
+        menu.Items.Add(new Separator());
+        foreach (var mi in ExportUi.Items(() => NoteStore.Sorted(section.Notes, App.Settings.NoteSort).ToList(), "section", section.Name)) menu.Items.Add(mi);
+        menu.Items.Add(new Separator());
         menu.Items.Add(Item(Ic.Delete, "Delete section…", () => DeleteSection(section), danger: true));
         tab.ContextMenu = menu;
         System.Windows.Automation.AutomationProperties.SetName(tab, section.Name);
@@ -369,6 +376,7 @@ public sealed class NotesView : UserControl
         {
             menu.Items.Clear();
             menu.Items.Add(Item(Ic.Pin, note.Pinned ? "Unpin" : "Pin to top", () => TogglePin(note)));
+            foreach (var mi in ExportUi.Items(() => [note], "page", note.DisplayTitle)) menu.Items.Add(mi);
             menu.Items.Add(Item(Ic.Delete, "Delete page…", () => DeleteNote(note), danger: true));
         };
         menu.Items.Add(new MenuItem()); // filled when opened
@@ -436,6 +444,9 @@ public sealed class NotesView : UserControl
             if (Current is not Note note) return;
             var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
             menu.Items.Add(Item(Ic.Pin, note.Pinned ? "Unpin" : "Pin to top", () => TogglePin(note)));
+            menu.Items.Add(new Separator());
+            foreach (var mi in ExportUi.Items(() => [note], "page", note.DisplayTitle)) menu.Items.Add(mi);
+            menu.Items.Add(new Separator());
             menu.Items.Add(Item(Ic.Delete, "Delete page…", () => DeleteNote(note), danger: true));
             menu.IsOpen = true;
         };

@@ -45,8 +45,11 @@ public sealed class SettingsView : UserControl
             try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppSettings.Root}\"") { UseShellExecute = true }); }
             catch (Exception ex) { Toaster.Show("Couldn't open the folder: " + ex.Message); }
         };
-        data.Children.Add(open);
-        data.Children.Add(Ui.Wrap("notes.json holds every notebook; notes.json.bak is the version before the last save.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 10, 0, 0)));
+        var import = new Button { Style = Ui.S("GhostButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(10, 0, 0, 0) };
+        import.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Icon(Ic.Import, 14).Also(i => i.Margin = new Thickness(0, 0, 8, 0)), new TextBlock { Text = "Import from Evernote, OneNote or Word…" } } };
+        import.Click += (_, _) => ImportDialog.Run();
+        data.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { open, import } });
+        data.Children.Add(Ui.Wrap("notes.json holds every notebook; notes.json.bak is the version before the last save. Pictures are kept in the images folder. To export, right-click a notebook, section or page and choose Word or PDF.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 10, 0, 0)));
         root.Children.Add(Ui.Card(data).Also(c => c.Margin = new Thickness(0, 0, 0, 16)));
 
         // Coming soon

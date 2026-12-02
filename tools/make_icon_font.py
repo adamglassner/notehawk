@@ -35,6 +35,10 @@ ICONS = [
     ('NoteAdd', 'note_add'), ('BookAdd', 'book_add'), ('Import', 'arrow_import'), ('Eye', 'eye'),
     ('History', 'history'), ('Help', 'question_circle'), ('Person', 'person'), ('Mail', 'mail'),
     ('Board', 'board'), ('Grid', 'grid_dots'), ('Circle', 'circle'),
+    ('AlignLeft', 'text_align_left'), ('AlignCenter', 'text_align_center'), ('AlignRight', 'text_align_right'),
+    ('AlignJustify', 'text_align_justify'), ('TextWrap', 'text_wrap'), ('ImageAdd', 'image_add'), ('Resize', 'resize_image'),
+    ('Palette', 'color'), ('Eyedropper', 'eyedropper'), ('Export', 'arrow_export_ltr'), ('ImageEdit', 'image_edit'),
+    ('BlockLeft', 'align_left'), ('BlockCenter', 'align_center_horizontal'), ('BlockRight', 'align_right'),
 ]
 CP = {name: 0xE000 + i for i, (name, _) in enumerate(ICONS)}
 

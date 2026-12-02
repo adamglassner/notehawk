@@ -85,4 +85,18 @@ public static class Ic
     public const string Board = "\uE04E"; // board
     public const string Grid = "\uE04F"; // grid_dots
     public const string Circle = "\uE050"; // circle
+    public const string AlignLeft = "\uE051"; // text_align_left
+    public const string AlignCenter = "\uE052"; // text_align_center
+    public const string AlignRight = "\uE053"; // text_align_right
+    public const string AlignJustify = "\uE054"; // text_align_justify
+    public const string TextWrap = "\uE055"; // text_wrap
+    public const string ImageAdd = "\uE056"; // image_add
+    public const string Resize = "\uE057"; // resize_image
+    public const string Palette = "\uE058"; // color
+    public const string Eyedropper = "\uE059"; // eyedropper
+    public const string Export = "\uE05A"; // arrow_export_ltr
+    public const string ImageEdit = "\uE05B"; // image_edit
+    public const string BlockLeft = "\uE05C"; // align_left
+    public const string BlockCenter = "\uE05D"; // align_center_horizontal
+    public const string BlockRight = "\uE05E"; // align_right
 }

@@ -30,6 +30,21 @@ public partial class MainWindow : Window
         NoteStore.Changed += (_, _) => BuildNotebookList();
 
         App.ThemeChanged += OnThemeChanged;
+
+        // Drop Evernote, Word or web-page files anywhere on the window to import them.
+        AllowDrop = true;
+        DragOver += (_, e) =>
+        {
+            if (e.Handled) return;
+            e.Effects = e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Any(Importer.IsSupported) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        };
+        Drop += (_, e) =>
+        {
+            if (e.Handled || e.Data.GetData(DataFormats.FileDrop) is not string[] f || !f.Any(Importer.IsSupported)) return;
+            e.Handled = true;
+            Dispatcher.BeginInvoke(() => ImportDialog.Run(f, (PageHost.Content as NotesView)?.Book));
+        };
         SourceInitialized += (_, _) => SystemTheme.ApplyTitleBar(this, App.IsDark);
         UpdateThemeButton();
         RestorePlacement();
@@ -196,6 +211,8 @@ public partial class MainWindow : Window
             b.Click += (_, _) => OpenNotebook(book);
             var menu = new ContextMenu();
             menu.Items.Add(NotesView.Item(Ic.Compose, "Rename or recolor…", () => EditNotebook(book)));
+            menu.Items.Add(NotesView.Item(Ic.Import, "Import notes into it…", () => ImportDialog.Run(into: book)));
+            foreach (var mi in ExportUi.Items(() => book.Sections.SelectMany(s => NoteStore.Sorted(s.Notes, App.Settings.NoteSort)).ToList(), "notebook", book.Name)) menu.Items.Add(mi);
             menu.Items.Add(NotesView.Item(Ic.Delete, "Delete notebook…", () => DeleteNotebook(book), danger: true));
             b.ContextMenu = menu;
             NotebookList.Children.Add(b);
@@ -227,7 +244,26 @@ public partial class MainWindow : Window
 
     // ----- Sidebar buttons -----
 
-    private void NewNote_Click(object sender, RoutedEventArgs e) => NewNote();
+    private void NewNote_Click(object sender, RoutedEventArgs e)
+    {
+        // The arrow on the right side of the button opens more choices.
+        if (sender is Button b && Mouse.GetPosition(b).X > b.ActualWidth - 36)
+        {
+            var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            menu.Items.Add(NotesView.Item(Ic.NoteAdd, "New note", () => NewNote()));
+            menu.Items.Add(NotesView.Item(Ic.BookAdd, "New notebook…", NewNotebook));
+            menu.Items.Add(NotesView.Item(Ic.Import, "Import notes…", () => ImportDialog.Run()));
+            menu.IsOpen = true;
+            return;
+        }
+        NewNote();
+    }
+
+    /// <summary>Saves whatever is being typed right now (before exporting, closing…).</summary>
+    public void FlushEditor()
+    {
+        if (PageHost.Content is NotesView notes) notes.Editor.Flush();
+    }
     private void NewNotebook_Click(object sender, RoutedEventArgs e) => NewNotebook();
     private void Search_Click(object sender, MouseButtonEventArgs e) => OpenSearch();
     private void Settings_Click(object sender, RoutedEventArgs e) => GoTo("settings");

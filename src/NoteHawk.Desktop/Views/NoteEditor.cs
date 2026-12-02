@@ -105,6 +105,19 @@ public sealed class NoteEditor : DockPanel
         Body.PreviewMouseLeftButtonUp += Body_Click;
         Body.PreviewKeyDown += Body_KeyDown;
         DataObject.AddPastingHandler(Body, OnPaste);
+        Body.AllowDrop = true;
+        Body.PreviewDragOver += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Any(ImageStore.IsImageFile)) { e.Effects = DragDropEffects.Copy; e.Handled = true; }
+        };
+        Body.PreviewDrop += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || !files.Any(ImageStore.IsImageFile)) return;
+            e.Handled = true;
+            var pos = Body.GetPositionFromPoint(e.GetPosition(Body), snapToText: true);
+            if (pos != null) Body.CaretPosition = pos;
+            foreach (var f in files.Where(ImageStore.IsImageFile)) InsertImageFile(f);
+        };
         System.Windows.Automation.AutomationProperties.SetName(Body, "Note text");
         _canvas.Children.Add(Body); // fills the rest and scrolls
 
@@ -145,6 +158,7 @@ public sealed class NoteEditor : DockPanel
 
             TitleBox.Text = note.Title;
             Body.Document = LoadDocument(note.Xaml);
+            HookImages();
             Body.CaretPosition = Body.Document.ContentEnd;
             UpdateMeta();
             _saved.Text = "Saved on this PC";
@@ -172,6 +186,7 @@ public sealed class NoteEditor : DockPanel
         doc.PagePadding = new Thickness(0);
         doc.LineHeight = 24;
         if (doc.Blocks.Count == 0) doc.Blocks.Add(new Paragraph());
+        ImageStore.Rehydrate(doc);
         return doc;
     }
 
@@ -180,7 +195,7 @@ public sealed class NoteEditor : DockPanel
         // PagePadding/LineHeight are editor settings, not part of the page.
         doc.ClearValue(FlowDocument.PagePaddingProperty);
         doc.ClearValue(FlowDocument.LineHeightProperty);
-        try { return XamlWriter.Save(doc); }
+        try { return ImageStore.WithoutSources(doc, () => XamlWriter.Save(doc)); }
         finally
         {
             doc.PagePadding = new Thickness(0);
@@ -259,6 +274,7 @@ public sealed class NoteEditor : DockPanel
 
     private void Body_Click(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is not Image && SelectedImage != null) Select(null);
         var pos = Body.GetPositionFromPoint(e.GetPosition(Body), snapToText: false);
         if (pos == null) return;
         foreach (var dir in new[] { LogicalDirection.Forward, LogicalDirection.Backward })
@@ -300,6 +316,17 @@ public sealed class NoteEditor : DockPanel
 
     private void Body_KeyDown(object sender, KeyEventArgs e)
     {
+        if (SelectedImage is Image selected)
+        {
+            switch (e.Key)
+            {
+                case Key.Delete or Key.Back: e.Handled = true; RemoveSelectedImage(); return;
+                case Key.OemPlus or Key.Add: e.Handled = true; ImageStore.Resize(selected, selected.Width * 1.15); Changed(); return;
+                case Key.OemMinus or Key.Subtract: e.Handled = true; ImageStore.Resize(selected, selected.Width / 1.15); Changed(); return;
+                case Key.Escape: e.Handled = true; Select(null); return;
+                default: Select(null); break;
+            }
+        }
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
         var p = Body.CaretPosition.Paragraph;
         if (!IsChecklist(p, out var box)) return;
@@ -324,6 +351,26 @@ public sealed class NoteEditor : DockPanel
 
     private void OnPaste(object sender, DataObjectPastingEventArgs e)
     {
+        // Pictures: copied images and copied image files become pictures in the page.
+        bool hasText = e.DataObject.GetDataPresent(DataFormats.UnicodeText);
+        if (!hasText && e.DataObject.GetData(DataFormats.FileDrop) is string[] files && files.Any(ImageStore.IsImageFile))
+        {
+            e.CancelCommand();
+            foreach (var f in files.Where(ImageStore.IsImageFile)) InsertImageFile(f);
+            return;
+        }
+        if (!hasText && e.DataObject.GetDataPresent(DataFormats.Bitmap) && Clipboard.ContainsImage() && Clipboard.GetImage() is { } bitmap)
+        {
+            e.CancelCommand();
+            InsertImage(ImageStore.Save(bitmap));
+            return;
+        }
+        if (e.DataObject.GetDataPresent(DataFormats.Xaml) || e.DataObject.GetDataPresent(DataFormats.XamlPackage))
+        {
+            // Copying within NoteHawk: keep formatting, and make sure pasted pictures show.
+            Dispatcher.BeginInvoke(() => { ImageStore.Rehydrate(Body.Document); HookImages(); }, DispatcherPriority.Background);
+            return;
+        }
         // Text from other apps and websites comes in as plain text, so it can't bring along colors that
         // would be unreadable in dark mode. Copying within NoteHawk keeps its formatting.
         if (e.DataObject.GetDataPresent(DataFormats.Xaml) || e.DataObject.GetDataPresent(DataFormats.XamlPackage)) return;
@@ -424,17 +471,22 @@ public sealed class NoteEditor : DockPanel
         row.Children.Add(Editing(Ic.Italic, "Italic (Ctrl+I)", EditingCommands.ToggleItalic));
         row.Children.Add(Editing(Ic.Underline, "Underline (Ctrl+U)", EditingCommands.ToggleUnderline));
         row.Children.Add(Cmd(Ic.Strike, "Strikethrough", ToggleStrike));
-        row.Children.Add(ColorMenu(Ic.TextColor, "Text color", TextColors, hex => Apply(TextElement.ForegroundProperty, hex.Length == 0 ? DependencyProperty.UnsetValue : ToBrush(hex))));
-        row.Children.Add(ColorMenu(Ic.Highlight, "Highlight", Highlights, hex => Apply(TextElement.BackgroundProperty, hex.Length == 0 ? DependencyProperty.UnsetValue : ToBrush(hex))));
+        row.Children.Add(ColorMenu(Ic.TextColor, "Text color", TextColors, hex => Apply(TextElement.ForegroundProperty, hex.Length == 0 ? DependencyProperty.UnsetValue : ToBrush(hex)), alpha: null));
+        row.Children.Add(ColorMenu(Ic.Highlight, "Highlight", Highlights, hex => Apply(TextElement.BackgroundProperty, hex.Length == 0 ? DependencyProperty.UnsetValue : ToBrush(hex)), alpha: 0x66));
         row.Children.Add(Ui.Separator());
         row.Children.Add(Editing(Ic.Bullets, "Bulleted list", EditingCommands.ToggleBullets));
         row.Children.Add(Editing(Ic.Numbers, "Numbered list", EditingCommands.ToggleNumbering));
         row.Children.Add(Cmd(Ic.Checked, "Checklist", ToggleChecklist));
         row.Children.Add(Editing(Ic.Indent, "Indent", EditingCommands.IncreaseIndentation));
         row.Children.Add(Ui.Separator());
+        row.Children.Add(Cmd(Ic.AlignLeft, "Align left (Ctrl+L). With a picture selected, moves it left", () => Align(TextAlignment.Left)));
+        row.Children.Add(Cmd(Ic.AlignCenter, "Center (Ctrl+E). With a picture selected, centers it", () => Align(TextAlignment.Center)));
+        row.Children.Add(Cmd(Ic.AlignRight, "Align right (Ctrl+R). With a picture selected, moves it right", () => Align(TextAlignment.Right)));
+        row.Children.Add(Cmd(Ic.AlignJustify, "Justify (Ctrl+J)", () => Align(TextAlignment.Justify)));
+        row.Children.Add(Ui.Separator());
+        row.Children.Add(Cmd(Ic.ImageAdd, "Insert picture (you can also paste or drag one in)", PickImage));
         row.Children.Add(Ui.ToolButton("Links", Ic.Link, "Insert link (coming soon)"));
         row.Children.Add(Ui.ToolButton("Tables", Ic.Table, "Insert table (coming soon)"));
-        row.Children.Add(Ui.ToolButton("Images", Ic.Image, "Insert image (coming soon)"));
         row.Children.Add(Ui.ToolButton("Attachments", Ic.Attach, "Attach a file (coming soon)"));
         row.Children.Add(Ui.ToolButton("Drawing and ink", Ic.Ink, "Draw (coming soon)"));
         row.Children.Add(Ui.ToolButton("Audio recording", Ic.Mic, "Record audio (coming soon)"));
@@ -442,7 +494,7 @@ public sealed class NoteEditor : DockPanel
         return bar;
     }
 
-    private Button ColorMenu(string glyph, string tip, (string Label, string Hex)[] colors, Action<string> apply)
+    private Button ColorMenu(string glyph, string tip, (string Label, string Hex)[] colors, Action<string> apply, byte? alpha)
     {
         var b = Cmd(glyph, tip, () => { });
         b.Click += (_, _) =>
@@ -462,6 +514,31 @@ public sealed class NoteEditor : DockPanel
                 mi.Click += (_, _) => { Body.Focus(); Body.Selection.Select(selStart, selEnd); apply(hex); };
                 menu.Items.Add(mi);
             }
+            foreach (var recent in App.Settings.RecentColors.Take(6))
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var dot = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 0, 10, 0), Background = ToBrush(recent) };
+                row.Children.Add(dot);
+                row.Children.Add(new TextBlock { Text = recent });
+                var mi = new MenuItem { Header = row, ToolTip = "Recent color" };
+                string hex = alpha is byte a ? $"#{a:X2}{recent.TrimStart('#')}" : recent;
+                mi.Click += (_, _) => { Body.Focus(); Body.Selection.Select(selStart, selEnd); apply(hex); };
+                menu.Items.Add(mi);
+            }
+            var more = NotesView.Item(Ic.Palette, "More colors…", () =>
+            {
+                var current = Body.Selection.GetPropertyValue(alpha == null ? TextElement.ForegroundProperty : TextElement.BackgroundProperty) as SolidColorBrush;
+                var start = current?.Color ?? (alpha == null ? Color.FromRgb(0x5B, 0x3F, 0xD9) : Color.FromRgb(0xFF, 0xD4, 0x3B));
+                start.A = 255;
+                if (ColorPickerDialog.Pick(tip, start) is Color c)
+                {
+                    Body.Focus();
+                    Body.Selection.Select(selStart, selEnd);
+                    apply(alpha is byte a ? $"#{a:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.R:X2}{c.G:X2}{c.B:X2}");
+                }
+            });
+            menu.Items.Add(new Separator());
+            menu.Items.Add(more);
             menu.IsOpen = true;
         };
         return b;
@@ -514,6 +591,183 @@ public sealed class NoteEditor : DockPanel
     private string? CurrentFont() => (Body.Selection.GetPropertyValue(TextElement.FontFamilyProperty) as FontFamily)?.Source;
 
     private double? CurrentSize() => Body.Selection.GetPropertyValue(TextElement.FontSizeProperty) is double d ? d : null;
+
+    // ===== Alignment =====
+
+    /// <summary>Aligns the selected picture if one is selected, otherwise the selected paragraphs.</summary>
+    public void Align(TextAlignment alignment)
+    {
+        if (SelectedImage is Image img && alignment != TextAlignment.Justify)
+        {
+            var layout = LayoutFor(ImageStore.LayoutOf(img), alignment);
+            ImageStore.ChangeLayout(Body, img, layout);
+            ShowImageBar(img);
+            Changed();
+            return;
+        }
+        Body.Selection.ApplyPropertyValue(Paragraph.TextAlignmentProperty, alignment);
+        Changed();
+    }
+
+    /// <summary>Wrapped pictures stay wrapped (on the chosen side); others move to their own line.</summary>
+    private static ImageLayout LayoutFor(ImageLayout current, TextAlignment alignment) => (current, alignment) switch
+    {
+        (ImageLayout.WrapLeft or ImageLayout.WrapRight, TextAlignment.Right) => ImageLayout.WrapRight,
+        (ImageLayout.WrapLeft or ImageLayout.WrapRight, _) => ImageLayout.WrapLeft,
+        (_, TextAlignment.Center) => ImageLayout.Center,
+        (_, TextAlignment.Right) => ImageLayout.Right,
+        _ => ImageLayout.Left,
+    };
+
+    // ===== Pictures =====
+
+    public Image? SelectedImage { get; private set; }
+    private Popup? _imageBar;
+
+    private void PickImage()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Insert picture",
+            Filter = "Pictures|" + string.Join(";", ImageStore.Extensions.Select(e => "*" + e)) + "|All files|*.*",
+            Multiselect = true,
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        foreach (var f in dlg.FileNames) InsertImageFile(f);
+    }
+
+    public Image? InsertImageFile(string file)
+    {
+        try { return InsertImage(ImageStore.SaveFile(file)); }
+        catch (Exception ex) { Toaster.Show($"Couldn't add {Path.GetFileName(file)}: {ex.Message}"); return null; }
+    }
+
+    public Image InsertImage(string name, ImageLayout layout = ImageLayout.Center)
+    {
+        var img = ImageStore.Insert(Body, name, layout, Math.Min(ImageStore.DefaultWidth, Math.Max(120, Body.ActualWidth - 40)));
+        Hook(img);
+        Changed();
+        return img;
+    }
+
+    /// <summary>Makes every picture in the page clickable (select it to change its layout and size).</summary>
+    private void HookImages()
+    {
+        foreach (var img in ImageStore.AllImages(Body.Document)) Hook(img);
+    }
+
+    private void Hook(Image img)
+    {
+        img.Cursor = Cursors.Hand;
+        img.MouseLeftButtonDown -= Image_Click;
+        img.MouseLeftButtonDown += Image_Click;
+        img.ToolTip = "Click for picture options";
+    }
+
+    private void Image_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Image img) return;
+        e.Handled = true;
+        Select(img);
+    }
+
+    public void Select(Image? img)
+    {
+        if (SelectedImage != null) SelectedImage.Effect = null;
+        SelectedImage = img;
+        if (img == null) { if (_imageBar != null) _imageBar.IsOpen = false; return; }
+        img.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = ((SolidColorBrush)FindResource("Brush.Accent")).Color, BlurRadius = 12, ShadowDepth = 0, Opacity = 0.9 };
+        ShowImageBar(img);
+    }
+
+    private void ShowImageBar(Image img)
+    {
+        _imageBar ??= new Popup { StaysOpen = false, AllowsTransparency = true, Placement = PlacementMode.Top, VerticalOffset = -6, PopupAnimation = PopupAnimation.Fade };
+        _imageBar.Closed -= ImageBarClosed;
+        _imageBar.Closed += ImageBarClosed;
+        _imageBar.PlacementTarget = img;
+        var layout = ImageStore.LayoutOf(img);
+
+        var bar = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(8) };
+        bar.SetResourceReference(Border.BackgroundProperty, "Brush.Surface");
+        bar.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
+        bar.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Opacity = 0.22 };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(LayoutButton(img, Ic.Note, "In line with text", ImageLayout.Inline, layout));
+        row.Children.Add(Ui.Separator());
+        row.Children.Add(LayoutButton(img, Ic.BlockLeft, "Own line, left", ImageLayout.Left, layout));
+        row.Children.Add(LayoutButton(img, Ic.BlockCenter, "Own line, centered", ImageLayout.Center, layout));
+        row.Children.Add(LayoutButton(img, Ic.BlockRight, "Own line, right", ImageLayout.Right, layout));
+        row.Children.Add(Ui.Separator());
+        row.Children.Add(LayoutButton(img, Ic.TextWrap, "Text wraps on the right (picture left)", ImageLayout.WrapLeft, layout, mirrored: false));
+        row.Children.Add(LayoutButton(img, Ic.TextWrap, "Text wraps on the left (picture right)", ImageLayout.WrapRight, layout, mirrored: true));
+        row.Children.Add(Ui.Separator());
+        foreach (var (label, fraction) in new[] { ("S", 0.25), ("M", 0.45), ("L", 0.7), ("Full", 1.0) })
+        {
+            var b = new Button { Style = Ui.S("BaseButton"), Content = label, Padding = new Thickness(9, 5, 9, 5), MinHeight = 30, MinWidth = 30, ToolTip = $"Size: {label switch { "S" => "small", "M" => "medium", "L" => "large", _ => "full width" }}", Focusable = false };
+            b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
+            b.Click += (_, _) => { ImageStore.Resize(img, Math.Max(60, (Body.ActualWidth - 30) * fraction)); Changed(); };
+            row.Children.Add(b);
+        }
+        foreach (var (label, factor, tip) in new[] { ("−", 1 / 1.15, "Smaller (− key)"), ("+", 1.15, "Larger (+ key)") })
+        {
+            var b = new Button { Style = Ui.S("BaseButton"), Content = label, FontSize = 16, Padding = new Thickness(9, 2, 9, 4), MinHeight = 30, MinWidth = 30, ToolTip = tip, Focusable = false };
+            b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
+            b.Click += (_, _) => { ImageStore.Resize(img, Math.Min(Body.ActualWidth - 20, img.Width * factor)); Changed(); };
+            System.Windows.Automation.AutomationProperties.SetName(b, tip);
+            row.Children.Add(b);
+        }
+        row.Children.Add(Ui.Separator());
+        row.Children.Add(ImageButton(Ic.Delete, "Remove picture (Delete)", () => RemoveSelectedImage(), danger: true));
+        bar.Child = row;
+        _imageBar.Child = bar;
+        _reopening = true;
+        _imageBar.IsOpen = false;
+        _reopening = false;
+        _imageBar.IsOpen = true;
+    }
+
+    private bool _reopening;
+
+    private void ImageBarClosed(object? sender, EventArgs e)
+    {
+        if (_reopening) return;
+        if (SelectedImage != null && !(_imageBar?.IsMouseOver ?? false)) { SelectedImage.Effect = null; SelectedImage = null; }
+    }
+
+    private Button LayoutButton(Image img, string glyph, string tip, ImageLayout layout, ImageLayout current, bool mirrored = false)
+    {
+        var icon = Ui.Icon(glyph, 15, layout == current ? "Brush.Accent" : null, filled: layout == current);
+        if (mirrored) { icon.RenderTransformOrigin = new Point(0.5, 0.5); icon.RenderTransform = new ScaleTransform(-1, 1); }
+        var b = new Button { Style = Ui.S("BaseButton"), Content = icon, Padding = new Thickness(7), MinHeight = 30, MinWidth = 30, ToolTip = tip, Focusable = false };
+        b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
+        if (layout == current) b.SetResourceReference(Control.BackgroundProperty, "Brush.AccentSoft");
+        System.Windows.Automation.AutomationProperties.SetName(b, tip);
+        b.Click += (_, _) =>
+        {
+            ImageStore.ChangeLayout(Body, img, layout);
+            Changed();
+            Dispatcher.BeginInvoke(() => Select(img), DispatcherPriority.Background);
+        };
+        return b;
+    }
+
+    private Button ImageButton(string glyph, string tip, Action run, bool danger = false)
+    {
+        var b = new Button { Style = Ui.S("BaseButton"), Content = Ui.Icon(glyph, 15, danger ? "Brush.Danger" : null), Padding = new Thickness(7), MinHeight = 30, MinWidth = 30, ToolTip = tip, Focusable = false };
+        b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
+        System.Windows.Automation.AutomationProperties.SetName(b, tip);
+        b.Click += (_, _) => run();
+        return b;
+    }
+
+    public void RemoveSelectedImage()
+    {
+        if (SelectedImage is not Image img) return;
+        Select(null);
+        ImageStore.Remove(Body.Document, img);
+        Changed();
+    }
 
     // ===== Templates =====
 
