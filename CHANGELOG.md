@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 (2026-12-02)
+
+Checklist items can now be TaskHawk tasks.
+
+- **Link with TaskHawk** (Settings › TaskHawk, when TaskHawk 1.3 or newer is on this PC). Off by default. Choose **Only the items I pick** (right-click a checklist item › Add to TaskHawk) or **Every checklist item**. To link a whole page, use the TaskHawk button at the top of the page.
+- **Both ways:** tick an item off in either app and it's ticked off in the other; change the wording in either and both change. If both changed, the newest edit wins.
+- **A list per page:** the first time you link an item on a page, pick which TaskHawk list its tasks go to (or make a new list named after the page). Change it any time from the page's TaskHawk button.
+- **Due dates:** a small tag after a linked line shows the task's due date from TaskHawk (red when overdue). Click it to open the task in TaskHawk or unlink it. The Tasks page shows the tags too.
+- **Removing items:** delete a linked line and NoteHawk asks whether to delete the task in TaskHawk too or keep it there. Deleting a page asks the same. Delete a task in TaskHawk and the line stays in your note, unlinked.
+- TaskHawk asks "Allow NoteHawk to link tasks?" the first time, and NoteHawk only ever sees the tasks it linked. If TaskHawk isn't running, changes wait (NoteHawk can start it in the background). TaskHawk's **Open note** button opens the page in NoteHawk.
+
 ## 0.4.0 (2026-12-02)
 
 More ways to organize.

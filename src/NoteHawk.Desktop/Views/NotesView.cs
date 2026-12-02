@@ -253,6 +253,16 @@ public sealed class NotesView : UserControl
 
     private void DeleteNote(Note note)
     {
+        int linked = TaskHawkLink.SentLinks(note);
+        if (linked > 0)
+        {
+            var d = new DeletePageDialog(note, linked);
+            if (d.ShowDialog() != true) return;
+            TaskHawkLink.DeleteTasksWithNextPage = d.DeleteTasks;
+            if (note == Editor.Note) Editor.Show(null);
+            NoteStore.DeleteNote(note);
+            return;
+        }
         if (Prompts.Confirm("Delete page?", $"\"{note.DisplayTitle}\" will be deleted for good. This can't be undone.", "Delete page"))
         {
             if (note == Editor.Note) Editor.Show(null);

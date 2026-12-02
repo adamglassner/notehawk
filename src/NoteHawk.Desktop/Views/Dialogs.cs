@@ -131,6 +131,26 @@ public sealed class TextPromptDialog : DialogShell
     protected override string? TrySave() => Value.Length == 0 ? "Please type something." : null;
 }
 
+/// <summary>Deleting a page that has items linked to TaskHawk: delete their tasks too?</summary>
+public sealed class DeletePageDialog : DialogShell
+{
+    private readonly CheckBox _tasks;
+    public bool DeleteTasks => _tasks.IsChecked == true;
+
+    public DeletePageDialog(Note note, int linked)
+        : base("Delete page?", "", allowDelete: false, "Delete page", width: 480)
+    {
+        UseDangerTone();
+        Body.Children.Add(new TextBlock { Text = $"\"{note.DisplayTitle}\" will be deleted for good. This can't be undone.", TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 0, 0, 12) });
+        _tasks = new CheckBox { Content = linked == 1 ? "Also delete its linked task in TaskHawk" : $"Also delete its {linked} linked tasks in TaskHawk", Margin = new Thickness(0, 0, 0, 10) };
+        Body.Children.Add(_tasks);
+        Body.Children.Add(new TextBlock { Text = "Leave it unticked to keep the tasks in TaskHawk.", FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) }
+            .Also(t => t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted")));
+    }
+
+    protected override string? TrySave() => null;
+}
+
 /// <summary>Shortcuts for the dialogs used around the app.</summary>
 public static class Prompts
 {

@@ -162,6 +162,7 @@ public static class NoteStore
 
     public static void DeleteNotebook(Notebook book)
     {
+        Deleting?.Invoke(book.Sections.SelectMany(x => x.Notes).ToList());
         Notebooks.Remove(book);
         Commit();
     }
@@ -185,6 +186,7 @@ public static class NoteStore
 
     public static void DeleteSection(Notebook book, Section section)
     {
+        Deleting?.Invoke(section.Notes.ToList());
         book.Sections.Remove(section);
         Commit();
     }
@@ -215,14 +217,17 @@ public static class NoteStore
     }
 
     /// <summary>Called by the editor as you type: updates the note and saves shortly after.</summary>
-    public static void UpdateContent(Note note, string title, string xaml, string text)
+    public static void UpdateContent(Note note, string title, string xaml, string text, bool touch = true)
     {
         note.Title = title;
         note.Xaml = xaml;
         note.Text = text;
-        note.Edited = DateTime.Now;
+        if (touch) note.Edited = DateTime.Now;
         SaveSoon();
     }
+
+    /// <summary>Raised before pages are deleted (one page, or every page in a section or notebook).</summary>
+    public static event Action<IReadOnlyList<Note>>? Deleting;
 
     public static void SetPinned(Note note, bool pinned)
     {
@@ -232,6 +237,7 @@ public static class NoteStore
 
     public static void DeleteNote(Note note)
     {
+        Deleting?.Invoke([note]);
         if (Locate(note) is { } where)
         {
             // Subpages move up a level rather than disappearing with their parent.

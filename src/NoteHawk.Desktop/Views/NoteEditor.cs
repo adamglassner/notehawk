@@ -88,6 +88,8 @@ public sealed partial class NoteEditor : DockPanel
         var rule = Ui.Separator(vertical: false).Also(s => s.Margin = new Thickness(0, 6, 0, 10));
         SetDock(rule, Dock.Top);
         _canvas.Children.Add(rule);
+        SetDock(_orphanBar, Dock.Top);
+        _canvas.Children.Add(_orphanBar);
 
         // Body
         Body.Background = Brushes.Transparent;
@@ -119,7 +121,8 @@ public sealed partial class NoteEditor : DockPanel
             foreach (var f in files.Where(ImageStore.IsImageFile)) InsertImageFile(f);
         };
         System.Windows.Automation.AutomationProperties.SetName(Body, "Note text");
-        _canvas.Children.Add(Body); // fills the rest and scrolls
+        // Its own adorner layer, for the TaskHawk tags drawn after linked lines (and so screenshots include them).
+        _canvas.Children.Add(new AdornerDecorator { Child = Body }); // fills the rest and scrolls
 
         var emptyStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         emptyStack.Children.Add(Ui.Icon(Ic.Note, 30, "Brush.Accent").Also(i => i.HorizontalAlignment = HorizontalAlignment.Center));
@@ -145,6 +148,7 @@ public sealed partial class NoteEditor : DockPanel
         Body.TextChanged += (_, _) => { if (!_loading) RefreshOutlineSoon(); };
 
         _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _saved.Text = "Saved on this PC"; };
+        SetUpTaskHawk();
         Show(null);
     }
 
@@ -156,6 +160,8 @@ public sealed partial class NoteEditor : DockPanel
     public void Show(Note? note)
     {
         Flush();
+        // Leaving a page with removed linked items unanswered: keep their tasks in TaskHawk.
+        if (Note != null && Note != note && Note.TaskLinks.Any(l => l.Orphan)) TaskHawkLink.ResolveOrphans(Note, deleteTasks: false);
         Note = note;
         _loading = true;
         try
@@ -177,7 +183,7 @@ public sealed partial class NoteEditor : DockPanel
             _saved.Text = "Saved on this PC";
             Body.ScrollToHome();
         }
-        finally { _loading = false; }
+        finally { _loading = false; RefreshTaskHawk(); }
     }
 
     public static FlowDocument LoadDocument(string xaml)
@@ -224,7 +230,7 @@ public sealed partial class NoteEditor : DockPanel
         return sb.ToString().TrimEnd('\n');
     }
 
-    private static IEnumerable<Paragraph> AllParagraphs(BlockCollection blocks)
+    internal static IEnumerable<Paragraph> AllParagraphs(IEnumerable<Block> blocks)
     {
         foreach (var block in blocks)
         {
@@ -246,6 +252,7 @@ public sealed partial class NoteEditor : DockPanel
     {
         if (_loading || Note == null) return;
         _pending = true;
+        _touch = true;
         _saved.Text = "Saving…";
         _flushTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(450), DispatcherPriority.Background, (_, _) => Flush(), Dispatcher);
         _flushTimer.Stop();
@@ -253,7 +260,16 @@ public sealed partial class NoteEditor : DockPanel
     }
 
     private DispatcherTimer? _flushTimer;
-    private bool _pending;
+    private bool _pending, _touch;
+
+    /// <summary>TaskHawk linking changed the page (an item's id, or a checkmark from TaskHawk): save it.</summary>
+    public void SaveFromLink(bool touch)
+    {
+        if (Note == null) return;
+        _pending = true;
+        _touch |= touch;
+        Flush();
+    }
 
     /// <summary>Copies the editor into the note (if anything changed) and schedules a save.</summary>
     public void Flush()
@@ -262,7 +278,9 @@ public sealed partial class NoteEditor : DockPanel
         if (!_pending || Note == null) return;
         _pending = false;
         var (xaml, text) = Serialize();
-        NoteStore.UpdateContent(Note, TitleBox.Text, xaml, text);
+        NoteStore.UpdateContent(Note, TitleBox.Text, xaml, text, _touch);
+        _touch = false;
+        TaskHawkLink.SyncSoon();
         UpdateMeta();
         _statusTimer.Stop();
         _statusTimer.Start();
@@ -277,6 +295,7 @@ public sealed partial class NoteEditor : DockPanel
         if (NoteStore.Locate(Note) is { } where)
             _chips.Children.Add(Ui.Chip($"{where.Book.Name} › {where.Section.Name}", Ic.Notebook).Also(c => c.Margin = new Thickness(0, 0, 6, 6)));
         foreach (var tag in Note.Tags) _chips.Children.Add(TagChip(tag));
+        if (TaskHawkChip() is { } th) _chips.Children.Add(th);
         var addTag = new Button { Style = Ui.S("LinkButton"), Content = "+ Tag", Margin = new Thickness(0, -4, 0, 2), ToolTip = "Add a tag (use / to nest, like Projects/NoteHawk)" };
         addTag.Click += (_, _) => ShowTagPopup(addTag);
         System.Windows.Automation.AutomationProperties.SetName(addTag, "Add tag");

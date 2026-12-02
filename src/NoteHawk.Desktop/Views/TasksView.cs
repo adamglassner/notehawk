@@ -88,6 +88,17 @@ public sealed class TasksView : UserControl
         row.Children.Add(Ui.Icon(task.Done ? Ic.Checked : Ic.Unchecked, 18, task.Done ? "Brush.Accent" : "Brush.TextMuted", filled: task.Done)
             .Also(i => { i.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(i, Dock.Left); }));
         if (showNote) row.Children.Add(Ui.Text(task.Note.DisplayTitle, muted: true, size: 11.5).Also(t => { t.Margin = new Thickness(10, 0, 0, 0); t.MaxWidth = 140; DockPanel.SetDock(t, Dock.Right); }));
+        // Linked to TaskHawk: a little tag with the task's due date
+        if (TaskHawkLink.On && task.Note.TaskLinks.FirstOrDefault(l => l.Index == task.Index && !l.Orphan) is { } link)
+        {
+            var date = TaskHawkLink.DateText(link);
+            string brush = date is { Overdue: true } ? "Brush.Danger" : "Brush.Accent";
+            var tag = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "In TaskHawk" + (link.ListName != null ? " · " + link.ListName : "") };
+            tag.Children.Add(Ui.Icon(date == null ? Ic.Task : Ic.Calendar, 10.5, brush).Also(i => i.Margin = new Thickness(0, 1, date == null ? 0 : 4, 0)));
+            if (date is { } d) tag.Children.Add(Ui.Text(d.Text, size: 11.5, brushKey: brush));
+            DockPanel.SetDock(tag, Dock.Right);
+            row.Children.Add(tag);
+        }
         var text = Ui.Text(task.Text.Length == 0 ? "(empty task)" : task.Text, muted: task.Done);
         if (task.Done) text.TextDecorations = TextDecorations.Strikethrough;
         row.Children.Add(text);

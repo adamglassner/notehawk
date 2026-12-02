@@ -51,6 +51,15 @@ public sealed class Note
     /// <summary>For pages with subpages: whether the subpages are hidden in the list.</summary>
     public bool Collapsed { get; set; }
 
+    // ----- TaskHawk (0.4) -----
+    /// <summary>Checklist items on this page that are linked to TaskHawk tasks (the item's paragraph carries the same id).</summary>
+    public List<TaskLink> TaskLinks { get; set; } = [];
+    /// <summary>The TaskHawk list this page's tasks go to ("" = TaskHawk's Tasks, null = not picked yet).</summary>
+    public string? TaskListId { get; set; }
+    public string? TaskListName { get; set; }
+    /// <summary>Link every checklist item on this page, including new ones.</summary>
+    public bool LinkAll { get; set; }
+
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title.Trim();
 
     /// <summary>The first couple of lines of the body, for note cards.</summary>
@@ -74,6 +83,27 @@ public sealed class SavedSearch
     public string Name { get; set; } = "";
     public string Query { get; set; } = "";
     public string Glyph { get; set; } = "";
+}
+
+/// <summary>A checklist item linked to a TaskHawk task: what both sides agreed on at the last sync, plus the task's dates.</summary>
+public sealed class TaskLink
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    /// <summary>The item's text and checkmark at the last sync (to tell which side changed since).</summary>
+    public string Text { get; set; } = "";
+    public bool Done { get; set; }
+    /// <summary>TaskHawk's last-changed time for the task at the last sync ("" = not sent yet).</summary>
+    public string TaskUpdated { get; set; } = "";
+    public string? Due { get; set; }
+    public string? DueTime { get; set; }
+    public string? Reminder { get; set; }
+    public string? ListName { get; set; }
+    /// <summary>Position among the page's checkboxes at the last check (for the Tasks page).</summary>
+    public int Index { get; set; } = -1;
+    /// <summary>The item was removed from the page and NoteHawk is asking what to do with the task.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Orphan { get; set; }
+
+    public bool Sent => TaskUpdated.Length > 0;
 }
 
 /// <summary>A checklist line inside a note ("☐ Buy milk" / "☑ Buy milk").</summary>
