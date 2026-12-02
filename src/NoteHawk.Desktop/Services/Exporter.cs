@@ -82,7 +82,7 @@ public static class Exporter
                     {
                         Align = p.TextAlignment, List = list, ListId = listIdIn, Level = level,
                         Shade = (p.Background as SolidColorBrush)?.Color is Color bg && bg.A > 0 ? Blend(bg) : null,
-                        SpaceBeforePx = p.Margin.Top,
+                        SpaceBeforePx = double.IsNaN(p.Margin.Top) ? 0 : Math.Clamp(p.Margin.Top, 0, 60), // "Auto" margins are NaN
                     };
                     Inlines(p.Inlines, x.Runs, new Inherit());
                     paras.Add(x);
@@ -170,7 +170,7 @@ public static class Exporter
             Strike = mine.Strike,
             Color = fg is Color c && !(c.R < 30 && c.G < 30 && c.B < 30) ? Color.FromRgb(c.R, c.G, c.B) : null,
             Back = mine.Back is Color b ? Blend(b) : null,
-            SizePx = r.FontSize,
+            SizePx = double.IsNaN(r.FontSize) || r.FontSize <= 0 ? 15 : r.FontSize,
             Font = r.FontFamily?.Source?.Split(',')[0].Trim() ?? "Segoe UI",
         };
     }
