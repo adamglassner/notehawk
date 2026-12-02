@@ -97,6 +97,7 @@ public partial class MainWindow : Window
             "notes" => NotesPage(),
             "notebooks" => new NotebooksView(),
             "tasks" => new TasksView(),
+            "tags" => new TagsView(),
             "settings" => new SettingsView(),
             "search" => new SearchView(_pendingSearch),
             _ => new ComingSoonView(module),
@@ -106,8 +107,9 @@ public partial class MainWindow : Window
 
     private NotesView NotesPage()
     {
-        var view = new NotesView(_pendingBook, null, _pendingNote);
+        var view = new NotesView(_pendingBook, _pendingSection, _pendingNote);
         _pendingBook = null;
+        _pendingSection = null;
         _pendingNote = null;
         return view;
     }
@@ -196,33 +198,185 @@ public partial class MainWindow : Window
 
     private void BuildNotebookList()
     {
+        BuildExtraLists();
         NotebookList.Children.Clear();
-        foreach (var book in NoteStore.Notebooks)
+        var active = NoteStore.ActiveNotebooks.ToList();
+        // Notebooks in stacks first (each stack folds up), then notebooks without a stack.
+        foreach (var stack in active.Where(b => b.Stack.Length > 0).GroupBy(b => b.Stack, StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
         {
-            var row = new DockPanel();
-            var count = new TextBlock { Text = book.NoteCount.ToString(), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
-            count.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
-            DockPanel.SetDock(count, Dock.Right);
-            row.Children.Add(count);
-            row.Children.Add(new Border { Width = 18, Margin = new Thickness(0, 0, 12, 0), Child = Ui.Dot(book.Color, 10).Also(d => d.HorizontalAlignment = HorizontalAlignment.Center) });
-            row.Children.Add(new TextBlock { Text = book.Name, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-            var b = new Button { Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(14, 8, 14, 8), ToolTip = $"{book.Sections.Count} sections · right-click for options" };
-            System.Windows.Automation.AutomationProperties.SetName(b, book.Name);
-            b.Click += (_, _) => OpenNotebook(book);
-            var menu = new ContextMenu();
-            menu.Items.Add(NotesView.Item(Ic.Compose, "Rename or recolor…", () => EditNotebook(book)));
-            menu.Items.Add(NotesView.Item(Ic.Import, "Import notes into it…", () => ImportDialog.Run(into: book)));
-            foreach (var mi in ExportUi.Items(() => book.Sections.SelectMany(s => NoteStore.Sorted(s.Notes, App.Settings.NoteSort)).ToList(), "notebook", book.Name)) menu.Items.Add(mi);
-            menu.Items.Add(NotesView.Item(Ic.Delete, "Delete notebook…", () => DeleteNotebook(book), danger: true));
-            b.ContextMenu = menu;
-            NotebookList.Children.Add(b);
+            string key = "stack:" + stack.Key;
+            bool folded = App.Settings.IsCollapsed(key);
+            NotebookList.Children.Add(StackHeader(stack.Key, stack.Count(), folded, key));
+            if (!folded)
+                foreach (var book in stack) NotebookList.Children.Add(NotebookButton(book, indent: 14));
         }
-        if (NoteStore.Notebooks.Count == 0)
+        foreach (var book in active.Where(b => b.Stack.Length == 0)) NotebookList.Children.Add(NotebookButton(book, indent: 0));
+        if (active.Count == 0)
         {
             var empty = new TextBlock { Text = "No notebooks yet", FontSize = 12.5, Margin = new Thickness(14, 4, 0, 0) };
             empty.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
             NotebookList.Children.Add(empty);
         }
+        int archived = NoteStore.Notebooks.Count(b => b.Archived);
+        if (archived > 0)
+            NotebookList.Children.Add(SidebarRow(Ic.Folder, $"Archive ({archived})", null, 0, () => GoTo("notebooks", force: true), "Archived notebooks", muted: true));
+    }
+
+    private Button NotebookButton(Notebook book, double indent)
+    {
+        var row = new DockPanel();
+        var count = new TextBlock { Text = book.NoteCount.ToString(), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+        count.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+        DockPanel.SetDock(count, Dock.Right);
+        row.Children.Add(count);
+        row.Children.Add(new Border { Width = 18, Margin = new Thickness(0, 0, 12, 0), Child = Ui.Dot(book.Color, 10).Also(d => d.HorizontalAlignment = HorizontalAlignment.Center) });
+        row.Children.Add(new TextBlock { Text = book.Name, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        var b = new Button { Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(14 + indent, 8, 14, 8), ToolTip = $"{book.Sections.Count} sections · right-click for options" };
+        System.Windows.Automation.AutomationProperties.SetName(b, book.Name);
+        b.Click += (_, _) => OpenNotebook(book);
+        var menu = new ContextMenu();
+        menu.Items.Add(NotesView.Item(Ic.Compose, "Rename or recolor…", () => EditNotebook(book)));
+        menu.Items.Add(NotesView.Item(Ic.Star, book.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(book, !book.Favorite)));
+        menu.Items.Add(NotesView.Item(Ic.Notebook, "Move to stack…", () => ChooseStack(book)));
+        menu.Items.Add(NotesView.Item(Ic.Import, "Import notes into it…", () => ImportDialog.Run(into: book)));
+        foreach (var mi in ExportUi.Items(() => book.Sections.SelectMany(s => NoteStore.Sorted(s.Notes, App.Settings.NoteSort)).ToList(), "notebook", book.Name)) menu.Items.Add(mi);
+        menu.Items.Add(NotesView.Item(Ic.Folder, "Archive notebook", () => ToggleArchive(book)));
+        menu.Items.Add(NotesView.Item(Ic.Delete, "Delete notebook…", () => DeleteNotebook(book), danger: true));
+        b.ContextMenu = menu;
+        return b;
+    }
+
+    private UIElement StackHeader(string name, int count, bool folded, string key)
+    {
+        var b = SidebarRow(folded ? Ic.ChevronRight : Ic.ChevronDown, name, count.ToString(), 0, () => { App.Settings.ToggleCollapsed(key); BuildNotebookList(); }, folded ? "Show this stack" : "Fold this stack");
+        var menu = new ContextMenu();
+        menu.Items.Add(NotesView.Item(Ic.Compose, "Rename stack…", () =>
+        {
+            if (Prompts.AskText("Rename stack", "", "Save", name, "Stack name") is string renamed) NoteStore.RenameStack(name, renamed);
+        }));
+        menu.Items.Add(NotesView.Item(Ic.ChevronLeft, "Unstack (keep the notebooks)", () => NoteStore.RenameStack(name, "")));
+        b.ContextMenu = menu;
+        return b;
+    }
+
+    /// <summary>A compact sidebar row: icon, label, optional count on the right.</summary>
+    private Button SidebarRow(string glyph, string label, string? right, double indent, Action click, string? tooltip = null, bool muted = false, string? glyphBrush = null)
+    {
+        var row = new DockPanel();
+        if (right != null)
+        {
+            var r = new TextBlock { Text = right, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+            r.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+            DockPanel.SetDock(r, Dock.Right);
+            row.Children.Add(r);
+        }
+        var icon = Ui.Icon(glyph, 13, glyphBrush ?? "Brush.SidebarMuted").Also(i => { i.Width = 18; i.Margin = new Thickness(0, 0, 12, 0); });
+        DockPanel.SetDock(icon, Dock.Left);
+        row.Children.Add(icon);
+        var text = new TextBlock { Text = label, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (muted) text.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+        row.Children.Add(text);
+        var b = new Button { Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(14 + indent, 7, 14, 7), ToolTip = tooltip };
+        System.Windows.Automation.AutomationProperties.SetName(b, label);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    private UIElement GroupHeader(string title, string key, Action? add = null, string? addTip = null)
+    {
+        bool folded = App.Settings.IsCollapsed(key);
+        var dock = new DockPanel { Margin = new Thickness(14, 18, 4, 6), Background = System.Windows.Media.Brushes.Transparent, Cursor = Cursors.Hand };
+        Button? plus = null;
+        if (add != null)
+        {
+            plus = new Button { Style = (Style)FindResource("BaseButton"), Padding = new Thickness(4), MinHeight = 24, ToolTip = addTip };
+            plus.SetResourceReference(ForegroundProperty, "Brush.SidebarMuted");
+            plus.Content = Ui.Icon(Ic.Add, 13);
+            plus.Click += (_, _) => add();
+            System.Windows.Automation.AutomationProperties.SetName(plus, addTip ?? "Add");
+            DockPanel.SetDock(plus, Dock.Right);
+            dock.Children.Add(plus);
+        }
+        var label = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var t = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+        label.Children.Add(t);
+        label.Children.Add(Ui.Icon(folded ? Ic.ChevronRight : Ic.ChevronDown, 8, "Brush.SidebarMuted").Also(i => i.Margin = new Thickness(6, 1, 0, 0)));
+        dock.Children.Add(label);
+        dock.ToolTip = folded ? "Show" : "Fold";
+        dock.MouseLeftButtonUp += (_, _) => { if (plus?.IsMouseOver != true) { App.Settings.ToggleCollapsed(key); BuildExtraLists(); } };
+        return dock;
+    }
+
+    /// <summary>Favorites (starred notebooks, sections, pages) and searches (smart views + saved searches).</summary>
+    private void BuildExtraLists()
+    {
+        ExtraLists.Children.Clear();
+        var favorites = NoteStore.Favorites.ToList();
+        if (favorites.Count > 0)
+        {
+            ExtraLists.Children.Add(GroupHeader("FAVORITES", "favorites"));
+            if (!App.Settings.IsCollapsed("favorites"))
+                foreach (var item in favorites)
+                {
+                    var (glyph, name, open) = item switch
+                    {
+                        Notebook b => (Ic.Notebook, b.Name, (Action)(() => OpenNotebook(b))),
+                        Section sec => (Ic.Section, sec.Name, (Action)(() => OpenSection(sec))),
+                        Note n => (Ic.Note, n.DisplayTitle, (Action)(() => OpenNote(n))),
+                        _ => (Ic.Star, "", (Action)(() => { })),
+                    };
+                    var row = SidebarRow(glyph, name, null, 0, open, "Right-click to remove from favorites", glyphBrush: "Brush.Amber");
+                    var fav = item;
+                    var menu = new ContextMenu();
+                    menu.Items.Add(NotesView.Item(Ic.Star, "Remove from favorites", () => NoteStore.SetFavorite(fav, false)));
+                    row.ContextMenu = menu;
+                    ExtraLists.Children.Add(row);
+                }
+        }
+
+        ExtraLists.Children.Add(GroupHeader("SEARCHES", "searches", () => OpenSearch(), "New search"));
+        if (App.Settings.IsCollapsed("searches")) return;
+        foreach (var view in NoteStore.SmartViews)
+            ExtraLists.Children.Add(SidebarRow(view.Glyph, view.Name, NoteStore.Search(view.Query).Count.ToString(), 0, () => OpenSearch(view.Query), view.Query));
+        foreach (var saved in NoteStore.SavedSearches)
+        {
+            var row = SidebarRow(Ic.Search, saved.Name, null, 0, () => OpenSearch(saved.Query), saved.Query + " · right-click for options");
+            var menu = new ContextMenu();
+            menu.Items.Add(NotesView.Item(Ic.Compose, "Rename…", () =>
+            {
+                if (Prompts.AskText("Rename saved search", saved.Query, "Save", saved.Name, "Name") is string n) NoteStore.RenameSearch(saved, n);
+            }));
+            menu.Items.Add(NotesView.Item(Ic.Delete, "Delete saved search", () => NoteStore.DeleteSearch(saved), danger: true));
+            row.ContextMenu = menu;
+            ExtraLists.Children.Add(row);
+        }
+    }
+
+    /// <summary>Opens the Notes screen on a section (favorites).</summary>
+    public void OpenSection(Section section)
+    {
+        if (PageHost.Content is NotesView view) { view.ShowSection(section); return; }
+        _pendingSection = section;
+        GoTo("notes", force: true);
+    }
+
+    private Section? _pendingSection;
+
+    /// <summary>Puts a notebook in a stack (asks which; offers existing stacks).</summary>
+    public void ChooseStack(Notebook book)
+    {
+        var stacks = NoteStore.Stacks.Where(s => !s.Equals(book.Stack, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        string hint = book.Stack.Length > 0 ? $"\"{book.Name}\" is in the {book.Stack} stack. Type a new name or pick one; to take it out, use (No stack)." : $"Stacks group notebooks in the sidebar. Type a new stack name or pick one.";
+        var options = stacks.Append(book.Stack.Length > 0 ? "(No stack)" : "").Where(o => o.Length > 0);
+        if (Prompts.AskText("Move to stack", hint, "Move", book.Stack, "Stack", options) is string stack)
+            NoteStore.SetStack(book, stack == "(No stack)" ? "" : stack);
+    }
+
+    public void ToggleArchive(Notebook book)
+    {
+        NoteStore.SetArchived(book, !book.Archived);
+        Toaster.Show(book.Archived ? $"Archived {book.Name}. Find it on the Notebooks page." : $"{book.Name} is back in the sidebar.");
     }
 
     private System.Windows.Shapes.Rectangle? _dim;

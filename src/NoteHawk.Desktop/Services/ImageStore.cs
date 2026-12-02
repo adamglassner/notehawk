@@ -85,6 +85,8 @@ public static class ImageStore
 
     public static IEnumerable<Image> AllImages(FlowDocument doc) => Walk(doc.Blocks).ToList();
 
+    public static List<Image> ImagesIn(Block block) => Walk([block]).ToList();
+
     private static IEnumerable<Image> Walk(IEnumerable<Block> blocks)
     {
         foreach (var block in blocks)
@@ -123,9 +125,10 @@ public static class ImageStore
     }
 
     /// <summary>Runs <paramref name="save"/> with picture Sources cleared, so only the file names are written.</summary>
-    public static T WithoutSources<T>(FlowDocument doc, Func<T> save)
+    public static T WithoutSources<T>(FlowDocument doc, Func<T> save) => WithoutSources(AllImages(doc).ToList(), save);
+
+    public static T WithoutSources<T>(List<Image> images, Func<T> save)
     {
-        var images = AllImages(doc).ToList();
         var sources = images.Select(i => i.Source).ToList();
         var effects = images.Select(i => i.Effect).ToList(); // the selection glow isn't part of the page
         foreach (var i in images) { if (i.Tag is string) i.Source = null; i.Effect = null; }

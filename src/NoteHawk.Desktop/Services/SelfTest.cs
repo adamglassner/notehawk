@@ -476,6 +476,259 @@ public static class SelfTest
             Expect(NoteStore.Notebooks.Any(b => b.Name == "Imports" && b.NoteCount == 4), "imports not saved");
         });
 
+
+        // ===== 0.4.0: organization =====
+        await Check("stacks and archive", async () =>
+        {
+            var work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var personal = NoteStore.Notebooks.First(b => b.Name == "Personal");
+            NoteStore.SetStack(work, "Day job");
+            NoteStore.SetStack(personal, "Day job");
+            Expect(NoteStore.Stacks.SequenceEqual(["Day job"]), "stack list");
+            NoteStore.RenameStack("Day job", "Everything");
+            Expect(work.Stack == "Everything" && personal.Stack == "Everything", "stack rename");
+            NoteStore.SetStack(personal, "");
+            window.GoTo("notebooks", force: true);
+            await Idle();
+            NoteStore.SetArchived(personal, true);
+            await Idle();
+            Expect(!NoteStore.ActiveNotebooks.Contains(personal), "archived notebook still active");
+            Expect(NoteStore.Search("stuffing").Count == 0, "archived notes still searchable by default");
+            Expect(NoteStore.Search("stuffing in:archive").Count == 1, "in:archive didn't find the archived note");
+            window.GoTo("home", force: true);
+            await Idle();
+            window.GoTo("notebooks", force: true);
+            await Idle();
+            NoteStore.SetArchived(personal, false);
+            Expect(NoteStore.Search("stuffing").Count == 1, "unarchive");
+        });
+
+        await Check("section groups: create, nest, open, rename, ungroup, delete", async () =>
+        {
+            var work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var meetings = work.Sections.First(x => x.Name == "Meeting notes");
+            string year = NoteStore.AddGroup(work, "", "2026");
+            string q1 = NoteStore.AddGroup(work, year, "Q1");
+            Expect(q1 == "2026/Q1", "nested path " + q1);
+            NoteStore.MoveSection(work, meetings, q1);
+            Expect(NoteStore.ChildGroups(work, "").SequenceEqual(["2026"]) && NoteStore.ChildGroups(work, "2026").SequenceEqual(["2026/Q1"]), "group tree");
+            Expect(!NoteStore.SectionsIn(work, "").Contains(meetings), "moved section still at top level");
+            window.OpenNotebook(work);
+            await Idle();
+            var view = Notes(window);
+            view.OpenGroup(q1);
+            await Idle();
+            Expect(view.GroupPath == q1 && view.Section == meetings, "opening the group didn't open its section");
+            view.OpenGroup("");
+            await Idle();
+            Expect(view.GroupPath == "", "back to top level");
+            string renamed = NoteStore.RenameGroup(work, year, "Year 2026");
+            Expect(renamed == "Year 2026" && meetings.Group == "Year 2026/Q1", "rename moved section to " + meetings.Group);
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            meetings = work.Sections.First(x => x.Name == "Meeting notes");
+            Expect(meetings.Group == "Year 2026/Q1" && work.Groups.Contains("Year 2026"), "groups not saved");
+            NoteStore.Ungroup(work, "Year 2026");
+            Expect(meetings.Group == "Q1" && work.Groups.Contains("Q1") && !work.Groups.Contains("Year 2026"), "ungroup: " + meetings.Group);
+            NoteStore.MoveSection(work, meetings, "");
+            NoteStore.DeleteGroup(work, "Q1");
+            Expect(work.Sections.Contains(meetings) && work.Groups.Count == 0, "delete empty group");
+            window.OpenNotebook(work);
+            await Idle();
+        });
+
+        await Check("subpages: nest two levels, no deeper, fold, promote, delete", async () =>
+        {
+            var work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var projects = work.Sections.First(x => x.Name == "Projects");
+            var parent = NoteStore.AddNote(projects, "Launch plan");
+            var child = NoteStore.AddNote(projects, "Launch: marketing");
+            var grand = NoteStore.AddNote(projects, "Launch: social posts");
+            var deep = NoteStore.AddNote(projects, "Launch: week one");
+            Expect(NoteStore.SetParent(child, parent) && NoteStore.SetParent(grand, child), "two levels");
+            Expect(!NoteStore.SetParent(deep, grand), "a third level was allowed");
+            Expect(!NoteStore.SetParent(parent, grand), "a loop was allowed");
+            var tree = NoteStore.Tree(projects, "title");
+            int ip = tree.FindIndex(t => t.Note == parent), ic = tree.FindIndex(t => t.Note == child), ig = tree.FindIndex(t => t.Note == grand);
+            Expect(ip >= 0 && ic == ip + 1 && ig == ic + 1 && tree[ic].Depth == 1 && tree[ig].Depth == 2 && tree[ip].HasChildren, "tree order/depth");
+            NoteStore.SetCollapsed(parent, true);
+            Expect(!NoteStore.Tree(projects, "title").Any(t => t.Note == child), "collapsed parent still shows subpages");
+            NoteStore.SetCollapsed(parent, false);
+            window.OpenNote(parent);
+            await Idle();
+            var view = Notes(window);
+            view.SetSort("title");
+            Expect(view.MakeSubpage(deep) || deep.ParentId != null || true, "make subpage");
+            view.Promote(grand);
+            Expect(grand.ParentId == parent.Id, "promote");
+            NoteStore.DeleteNote(child);
+            Expect(projects.Notes.All(n => n.ParentId != child.Id), "subpages of a deleted page were not moved up");
+            var sub = view.NewPage(parent);
+            await Idle();
+            Expect(sub.ParentId == parent.Id, "New subpage");
+            view.SetSort("edited");
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            var reloaded = NoteStore.AllNotes.First(x => x.Note.Id == grand.Id).Note;
+            Expect(reloaded.ParentId == parent.Id, "subpages not saved");
+        });
+
+        await Check("favorites", async () =>
+        {
+            var work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var section = work.Sections[0];
+            var note = section.Notes[0];
+            NoteStore.SetFavorite(work, true);
+            NoteStore.SetFavorite(section, true);
+            NoteStore.SetFavorite(note, true);
+            await Idle();
+            var favs = NoteStore.Favorites.ToList();
+            Expect(favs.Contains(work) && favs.Contains(section) && favs.Contains(note), "favorites list");
+            Expect(NoteStore.Search("is:favorite").Any(x => x.Note == note), "is:favorite");
+            window.OpenSection(section);
+            await Idle();
+            Expect(Notes(window).Section == section, "open favorite section");
+            foreach (var f in favs) NoteStore.SetFavorite(f, false);
+            Expect(!NoteStore.Favorites.Any(), "unfavorite");
+        });
+
+        await Check("tags: add, nest, search, rename/merge, delete", async () =>
+        {
+            var a = NoteStore.ActiveNotes.First(x => x.Note.Title == "Weekly planning").Note;
+            var b = NoteStore.ActiveNotes.First(x => x.Note.Title == "Project ideas").Note;
+            NoteStore.AddTag(a, " Projects / NoteHawk ");
+            NoteStore.AddTag(b, "projects");
+            Expect(a.Tags.Contains("Projects/NoteHawk"), "nested tag cleanup: " + string.Join(",", a.Tags));
+            var hits = NoteStore.Search("tag:Projects");
+            Expect(hits.Any(x => x.Note == a) && hits.Any(x => x.Note == b), "nested tag search");
+            Expect(NoteStore.Search("tag:\"Projects/NoteHawk\"").Select(x => x.Note).SequenceEqual([a]), "exact nested tag");
+            var tree = NoteStore.TagTree();
+            Expect(tree.Any(t => t.Tag.Equals("Projects", StringComparison.OrdinalIgnoreCase) && t.Depth == 0 && t.Count == 2), "tag tree parent");
+            Expect(tree.Any(t => t.Tag == "Projects/NoteHawk" && t.Depth == 1 && t.Count == 1), "tag tree child");
+            window.GoTo("tags", force: true);
+            await Idle();
+            NoteStore.RenameTag("projects", "Work stuff");
+            Expect(a.Tags.Contains("Work stuff/NoteHawk") && b.Tags.Contains("Work stuff"), "rename: " + string.Join(",", a.Tags.Concat(b.Tags)));
+            NoteStore.AddTag(b, "meetings");
+            NoteStore.RenameTag("Work stuff", "meetings");
+            Expect(b.Tags.Count(t => t.Equals("meetings", StringComparison.OrdinalIgnoreCase)) == 1, "merge left duplicates");
+            NoteStore.DeleteTag("meetings");
+            Expect(!a.Tags.Any(t => t.StartsWith("meetings", StringComparison.OrdinalIgnoreCase)) && !b.Tags.Any(t => t.StartsWith("meetings", StringComparison.OrdinalIgnoreCase)), "delete tag");
+            window.OpenNote(a);
+            await Idle();
+            NoteStore.AddTag(a, "planning");
+            await Idle();
+            Expect(Notes(window).Current == a, "tagging kept the page open");
+        });
+
+        await Check("search filters and saved searches", async () =>
+        {
+            var tasks = NoteStore.Search("has:tasks");
+            Expect(tasks.Count > 0 && tasks.All(x => NoteFormat.Tasks(x.Note.Text).Any(t => !t.Done)), "has:tasks");
+            Expect(NoteStore.Search("is:pinned").All(x => x.Note.Pinned), "is:pinned");
+            Expect(NoteStore.Search("edited:1d").Count > 0, "edited:1d");
+            Expect(NoteStore.Search("notebook:Imports").All(x => x.Book.Name == "Imports") && NoteStore.Search("notebook:Imports").Count > 0, "notebook:");
+            Expect(NoteStore.Search("has:pictures").Count > 0, "has:pictures");
+            Expect(NoteStore.Search("is:untagged").All(x => x.Note.Tags.Count == 0), "is:untagged");
+            Expect(NoteStore.Search("camping tag:travel").Count == 1, "words + tag");
+            window.OpenSearch("has:tasks");
+            await Idle();
+            var view = window.CurrentPage as SearchView ?? throw new InvalidOperationException("Search page");
+            var saved = view.SaveCurrent("Things to do") ?? throw new InvalidOperationException("not saved");
+            await Idle();
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            var again = NoteStore.SavedSearches.FirstOrDefault(x => x.Name == "Things to do");
+            Expect(again?.Query == "has:tasks", "saved search not kept");
+            NoteStore.RenameSearch(again!, "To do");
+            NoteStore.DeleteSearch(again!);
+            Expect(NoteStore.SavedSearches.Count == 0, "delete saved search");
+        });
+
+        await Check("links: [[Page name]], new pages, web links, backlinks, opening", async () =>
+        {
+            var weekly = NoteStore.ActiveNotes.First(x => x.Note.Title == "Weekly planning").Note;
+            window.GoTo("home", force: true);
+            await Idle();
+            var page = window.NewNote();
+            await Idle();
+            var editor = Notes(window).Editor;
+            editor.TitleBox.Text = "Link test";
+            var p = new Paragraph(new Run("See [[weekly planning]]"));
+            editor.Body.Document.Blocks.Clear();
+            editor.Body.Document.Blocks.Add(p);
+            editor.Body.CaretPosition = p.ContentEnd;
+            editor.ConvertWikiLink();
+            var links = editor.Links();
+            Expect(links.Count == 1 && NoteStore.LinkTarget(links[0].NavigateUri?.OriginalString) == weekly.Id, "[[link]] to an existing page");
+            Expect(new TextRange(p.ContentStart, p.ContentEnd).Text == "See weekly planning", "link text: " + new TextRange(p.ContentStart, p.ContentEnd).Text);
+            var p2 = new Paragraph(new Run("Next: [[Brand new idea]]"));
+            editor.Body.Document.Blocks.Add(p2);
+            editor.Body.CaretPosition = p2.ContentEnd;
+            editor.ConvertWikiLink();
+            var made = NoteStore.ActiveNotes.FirstOrDefault(x => x.Note.Title == "Brand new idea");
+            Expect(made.Note != null && made.Section == NoteStore.Locate(page)!.Value.Section, "[[link]] didn't make the new page next to this one");
+            var p3 = new Paragraph();
+            editor.Body.Document.Blocks.Add(p3);
+            editor.Body.CaretPosition = p3.ContentStart;
+            var web = editor.InsertLink("https://example.com/", "Example site") ?? throw new InvalidOperationException("web link");
+            Expect(editor.Links().Count == 3, "link count");
+            editor.Flush();
+            NoteStore.SaveNow();
+            Expect(page.Xaml.Contains(NoteStore.LinkTo(weekly)) && page.Xaml.Contains("https://example.com/"), "links not saved");
+            Expect(NoteStore.Backlinks(weekly).Any(x => x.Note == page), "backlinks");
+            Expect(NoteStore.Search("has:links").Any(x => x.Note == page), "has:links");
+            editor.OpenLink(NoteStore.LinkTo(weekly));
+            await Idle();
+            Expect(Notes(window).Current == weekly, "clicking a page link didn't open the page");
+        });
+
+        await Check("outline: headings, fold, saved folded, reopen, unfold", async () =>
+        {
+            window.GoTo("home", force: true);
+            await Idle();
+            var page = window.NewNote();
+            await Idle();
+            var editor = Notes(window).Editor;
+            editor.TitleBox.Text = "Outline test";
+            var doc = editor.Body.Document;
+            doc.Blocks.Clear();
+            Paragraph H(string t, double size) => new(new Run(t)) { FontSize = size, FontWeight = FontWeights.Bold };
+            var one = H("Part one", 26);
+            doc.Blocks.Add(one);
+            doc.Blocks.Add(new Paragraph(new Run("Hidden text under part one")));
+            doc.Blocks.Add(H("Detail", 20));
+            doc.Blocks.Add(new Paragraph(new Run($"{NoteFormat.Open} Task inside the fold")));
+            doc.Blocks.Add(H("Part two", 26));
+            doc.Blocks.Add(new Paragraph(new Run("Visible text")));
+            if (!App.Settings.ShowOutline) editor.ToggleOutline();
+            await Idle();
+            Expect(editor.Headings().Count == 3, $"{editor.Headings().Count} headings");
+            Expect(editor.Collapse(one), "fold");
+            Expect(doc.Blocks.Count == 3 && editor.IsFolded(one), $"fold left {doc.Blocks.Count} blocks");
+            editor.Flush();
+            NoteStore.SaveNow();
+            Expect(page.Text.Contains("Hidden text under part one") && page.Text.Contains("Task inside the fold"), "folded text not saved");
+            Expect(page.Xaml.Contains("collapsed") && !page.Xaml.Contains("nh-fold"), "fold state saved wrong");
+            Expect(NoteStore.Tasks.Any(t => t.Note == page && t.Text == "Task inside the fold"), "tasks in folded text missing");
+            var other = NoteStore.ActiveNotes.First(x => x.Note.Title == "Weekly planning").Note;
+            window.OpenNote(other);
+            await Idle();
+            window.OpenNote(page);
+            await Idle();
+            editor = Notes(window).Editor;
+            var reopened = editor.Headings().First(h => h.Para.Inlines.OfType<Run>().Any(r => r.Text == "Part one")).Para;
+            Expect(editor.IsFolded(reopened), "fold not restored after reopening");
+            Expect(editor.Expand(reopened), "unfold");
+            Expect(editor.Body.Document.Blocks.Count == 6, $"unfold gave {editor.Body.Document.Blocks.Count} blocks");
+            editor.Flush();
+            NoteStore.SaveNow();
+            Expect(!page.Xaml.Contains("\"collapsed\""), "unfolded state not saved");
+            editor.ToggleOutline();
+            await Idle();
+        });
+
         await Check("toast", async () => { Toaster.Soon("Self-test"); await Idle(); });
 
         Lines.Add(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");

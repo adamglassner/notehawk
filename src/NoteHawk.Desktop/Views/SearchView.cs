@@ -26,7 +26,7 @@ public sealed class SearchView : UserControl
         var host = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         host.Children.Add(Box);
         host.Children.Add(Ui.Icon(Ic.Search, 18, "Brush.TextMuted").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new Thickness(16, 0, 0, 0); i.IsHitTestVisible = false; }));
-        var hint = Ui.Text("Search titles, notes and tags…", muted: true, size: 17).Also(t => { t.IsHitTestVisible = false; t.Margin = new Thickness(46, 0, 0, 0); });
+        var hint = Ui.Text("Search titles, notes and tags…  (try tag:, has:tasks, edited:7d)", muted: true, size: 17).Also(t => { t.IsHitTestVisible = false; t.Margin = new Thickness(46, 0, 0, 0); });
         host.Children.Add(hint);
         System.Windows.Automation.AutomationProperties.SetName(Box, "Search notes");
         Box.TextChanged += (_, _) =>
@@ -37,6 +37,38 @@ public sealed class SearchView : UserControl
         };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
         root.Children.Add(host);
+
+        // Smart views and filters you can click instead of typing
+        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var view in NoteStore.SmartViews)
+        {
+            var chip = new Button { Style = Ui.S("GhostButton"), Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(10, 5, 12, 5), ToolTip = view.Query };
+            chip.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Icon(view.Glyph, 13).Also(i => i.Margin = new Thickness(0, 0, 7, 0)), new TextBlock { Text = view.Name } } };
+            string q = view.Query;
+            chip.Click += (_, _) => { Box.Text = q; Box.CaretIndex = q.Length; Refresh(); };
+            chips.Children.Add(chip);
+        }
+        var save = new Button { Style = Ui.S("PrimaryButton"), Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(12, 5, 14, 5), ToolTip = "Keep this search in the sidebar" };
+        save.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Icon(Ic.Star, 13).Also(i => i.Margin = new Thickness(0, 0, 7, 0)), new TextBlock { Text = "Save search" } } };
+        save.Click += (_, _) => SaveCurrent();
+        chips.Children.Add(save);
+        var help = new Button { Style = Ui.S("LinkButton"), Content = "Search filters…", Margin = new Thickness(4, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center };
+        var helpText = new StackPanel();
+        foreach (var (token, meaning) in SearchQuery.Help)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            row.Children.Add(Ui.Text(token, size: 12.5).Also(t => { t.FontFamily = new System.Windows.Media.FontFamily("Consolas"); t.Width = 230; DockPanel.SetDock(t, Dock.Left); }));
+            row.Children.Add(Ui.Text(meaning, muted: true, size: 12.5));
+            helpText.Children.Add(row);
+        }
+        helpText.Children.Add(Ui.Text("Mix them with words: budget tag:work edited:30d", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
+        var helpCard = Ui.Card(helpText, new Thickness(16, 12, 16, 12));
+        helpCard.Margin = new Thickness(0, 0, 0, 12);
+        helpCard.Visibility = Visibility.Collapsed;
+        help.Click += (_, _) => helpCard.Visibility = helpCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        chips.Children.Add(help);
+        root.Children.Add(chips);
+        root.Children.Add(helpCard);
         root.Children.Add(_summary.Also(t => t.Margin = new Thickness(2, 0, 0, 14)));
         root.Children.Add(_results);
         Content = root;
@@ -45,6 +77,18 @@ public sealed class SearchView : UserControl
         Box.CaretIndex = query.Length;
         Refresh();
         Loaded += (_, _) => Box.Focus();
+    }
+
+    /// <summary>Saves what's in the box as a named search in the sidebar.</summary>
+    public SavedSearch? SaveCurrent(string? name = null)
+    {
+        string q = Box.Text.Trim();
+        if (q.Length == 0) { Toaster.Show("Type a search first, then save it."); return null; }
+        name ??= Prompts.AskText("Save search", $"It appears under Searches in the sidebar and updates by itself.  ({q})", "Save", q, "Name");
+        if (name == null) return null;
+        var saved = NoteStore.SaveSearch(name, q);
+        Toaster.Show($"Saved \"{saved.Name}\" to the sidebar.");
+        return saved;
     }
 
     /// <summary>Runs the search now (the box also searches by itself as you type).</summary>
@@ -62,7 +106,7 @@ public sealed class SearchView : UserControl
         var hits = NoteStore.Search(q);
         ResultCount = hits.Count;
         _summary.Text = hits.Count switch { 0 => $"No notes match \"{q}\".", 1 => "1 note", _ => $"{hits.Count} notes" };
-        var words = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = SearchQuery.Parse(q).Words;
         foreach (var (book, section, note) in hits.Take(200))
             _results.Children.Add(Result(book, section, note, words));
     }
@@ -80,7 +124,7 @@ public sealed class SearchView : UserControl
         if (note.Tags.Count > 0)
         {
             var tags = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            foreach (var tag in note.Tags) tags.Children.Add(Ui.Chip(tag, Ic.Tag).Also(c => c.Margin = new Thickness(0, 0, 6, 0)));
+            foreach (var tag in note.Tags) tags.Children.Add(Ui.Chip(NoteFormat.TagLabel(tag), Ic.Tag).Also(c => c.Margin = new Thickness(0, 0, 6, 0)));
             sp.Children.Add(tags);
         }
         var button = new Button { Style = Ui.S("CardButton"), Margin = new Thickness(0, 0, 0, 10), Content = new Border { Style = Ui.S("Card"), Padding = new Thickness(20, 14, 20, 14), Child = sp } };

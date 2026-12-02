@@ -25,6 +25,20 @@ public sealed class AppSettings
     /// <summary>How the note list is sorted: edited, created, oldest or title.</summary>
     public string NoteSort { get; set; } = "edited";
 
+    /// <summary>Whether the page outline panel is open.</summary>
+    public bool ShowOutline { get; set; }
+
+    /// <summary>Sidebar groups the user folded up ("favorites", "searches", "stack:Work"…).</summary>
+    public List<string> CollapsedSidebar { get; set; } = [];
+
+    public bool IsCollapsed(string key) => CollapsedSidebar.Contains(key, StringComparer.CurrentCultureIgnoreCase);
+
+    public void ToggleCollapsed(string key)
+    {
+        if (CollapsedSidebar.RemoveAll(k => k.Equals(key, StringComparison.CurrentCultureIgnoreCase)) == 0) CollapsedSidebar.Add(key);
+        Save();
+    }
+
     /// <summary>Colors picked in the color picker, newest first (#RRGGBB).</summary>
     public List<string> RecentColors { get; set; } = [];
 

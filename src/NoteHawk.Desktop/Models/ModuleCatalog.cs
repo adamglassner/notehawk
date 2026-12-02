@@ -78,7 +78,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "tags", Title = "Tags", Glyph = Ic.Tag,
+            Key = "tags", Title = "Tags", Glyph = Ic.Tag, IsComingSoon = false,
             Tagline = "Find notes across notebooks with tags.",
             Description = "Tag notes and pages, then browse or filter by tag across every notebook. Nested tags keep large collections tidy.",
             PrimaryAction = "New tag",

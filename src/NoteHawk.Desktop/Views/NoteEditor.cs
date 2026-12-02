@@ -17,7 +17,7 @@ namespace NoteHawk.Views;
 /// The page editor: formatting toolbar, title, date/notebook/tags line and a rich text body.
 /// Changes save automatically (NoteStore.UpdateContent). Checklist lines start with ☐ / ☑; clicking the box ticks it.
 /// </summary>
-public sealed class NoteEditor : DockPanel
+public sealed partial class NoteEditor : DockPanel
 {
     public Note? Note { get; private set; }
     public RichTextBox Body { get; } = new();
@@ -130,10 +130,19 @@ public sealed class NoteEditor : DockPanel
         emptyStack.Children.Add(make);
         _empty.Children.Add(emptyStack);
 
+        // "Linked from" strip, above the status line
+        SetDock(_backlinks, Dock.Bottom);
+        Children.Add(_backlinks);
+
         var host = new Grid();
+        host.ColumnDefinitions.Add(new ColumnDefinition());
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         host.Children.Add(_canvas);
         host.Children.Add(_empty);
+        host.Children.Add(BuildOutlinePanel().At(1));
         Children.Add(host);
+        Body.PreviewTextInput += (_, e) => { if (e.Text == "]") Dispatcher.BeginInvoke(ConvertWikiLink, DispatcherPriority.Input); };
+        Body.TextChanged += (_, _) => { if (!_loading) RefreshOutlineSoon(); };
 
         _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _saved.Text = "Saved on this PC"; };
         Show(null);
@@ -157,8 +166,12 @@ public sealed class NoteEditor : DockPanel
             if (note == null) { _status.Text = ""; _saved.Text = ""; return; }
 
             TitleBox.Text = note.Title;
+            _folds.Clear();
             Body.Document = LoadDocument(note.Xaml);
             HookImages();
+            HookLinks();
+            RestoreFolds();
+            RefreshOutline();
             Body.CaretPosition = Body.Document.ContentEnd;
             UpdateMeta();
             _saved.Text = "Saved on this PC";
@@ -248,7 +261,8 @@ public sealed class NoteEditor : DockPanel
         _flushTimer?.Stop();
         if (!_pending || Note == null) return;
         _pending = false;
-        NoteStore.UpdateContent(Note, TitleBox.Text, SaveDocument(Body.Document), PlainText(Body.Document));
+        var (xaml, text) = Serialize();
+        NoteStore.UpdateContent(Note, TitleBox.Text, xaml, text);
         UpdateMeta();
         _statusTimer.Stop();
         _statusTimer.Start();
@@ -262,10 +276,12 @@ public sealed class NoteEditor : DockPanel
         _chips.Children.Clear();
         if (NoteStore.Locate(Note) is { } where)
             _chips.Children.Add(Ui.Chip($"{where.Book.Name} › {where.Section.Name}", Ic.Notebook).Also(c => c.Margin = new Thickness(0, 0, 6, 6)));
-        foreach (var tag in Note.Tags) _chips.Children.Add(Ui.Chip(tag, Ic.Tag).Also(c => c.Margin = new Thickness(0, 0, 6, 6)));
-        var addTag = new Button { Style = Ui.S("LinkButton"), Content = "+ Tag", Tag = "Adding tags", Margin = new Thickness(0, -4, 0, 2) };
-        addTag.Click += (s, _) => Toaster.Soon(s);
+        foreach (var tag in Note.Tags) _chips.Children.Add(TagChip(tag));
+        var addTag = new Button { Style = Ui.S("LinkButton"), Content = "+ Tag", Margin = new Thickness(0, -4, 0, 2), ToolTip = "Add a tag (use / to nest, like Projects/NoteHawk)" };
+        addTag.Click += (_, _) => ShowTagPopup(addTag);
+        System.Windows.Automation.AutomationProperties.SetName(addTag, "Add tag");
         _chips.Children.Add(addTag);
+        UpdateBacklinks();
         int tasks = NoteFormat.Tasks(Note.Text).Count(), open = NoteFormat.Tasks(Note.Text).Count(t => !t.Done);
         _status.Text = $"Edited {NoteFormat.Friendly(Note.Edited)}  ·  {Note.WordCount} words" + (tasks > 0 ? $"  ·  {open} of {tasks} tasks open" : "");
     }
@@ -316,6 +332,7 @@ public sealed class NoteEditor : DockPanel
 
     private void Body_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; ShowLinkDialog(); return; }
         if (SelectedImage is Image selected)
         {
             switch (e.Key)
@@ -368,7 +385,7 @@ public sealed class NoteEditor : DockPanel
         if (e.DataObject.GetDataPresent(DataFormats.Xaml) || e.DataObject.GetDataPresent(DataFormats.XamlPackage))
         {
             // Copying within NoteHawk: keep formatting, and make sure pasted pictures show.
-            Dispatcher.BeginInvoke(() => { ImageStore.Rehydrate(Body.Document); HookImages(); }, DispatcherPriority.Background);
+            Dispatcher.BeginInvoke(() => { ImageStore.Rehydrate(Body.Document); HookImages(); HookLinks(); }, DispatcherPriority.Background);
             return;
         }
         // Text from other apps and websites comes in as plain text, so it can't bring along colors that
@@ -485,9 +502,11 @@ public sealed class NoteEditor : DockPanel
         row.Children.Add(Cmd(Ic.AlignJustify, "Justify (Ctrl+J)", () => Align(TextAlignment.Justify)));
         row.Children.Add(Ui.Separator());
         row.Children.Add(Cmd(Ic.ImageAdd, "Insert picture (you can also paste or drag one in)", PickImage));
-        row.Children.Add(Ui.ToolButton("Links", Ic.Link, "Insert link (coming soon)"));
+        row.Children.Add(Cmd(Ic.Link, "Link to a page or web address (Ctrl+K). Tip: type [[Page name]]", ShowLinkDialog));
         row.Children.Add(Ui.ToolButton("Tables", Ic.Table, "Insert table (coming soon)"));
         row.Children.Add(Ui.ToolButton("Attachments", Ic.Attach, "Attach a file (coming soon)"));
+        row.Children.Add(Ui.Separator());
+        row.Children.Add(Cmd(Ic.Header, "Outline: headings in this page; jump to them and fold sections", ToggleOutline));
         row.Children.Add(Ui.ToolButton("Drawing and ink", Ic.Ink, "Draw (coming soon)"));
         row.Children.Add(Ui.ToolButton("Audio recording", Ic.Mic, "Record audio (coming soon)"));
         bar.Child = row;

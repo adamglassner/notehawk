@@ -17,6 +17,9 @@ public static class NoteStore
 
     public static List<Notebook> Notebooks { get; private set; } = [];
 
+    /// <summary>Searches the user saved (shown in the sidebar under the built-in smart views).</summary>
+    public static List<SavedSearch> SavedSearches { get; private set; } = [];
+
     /// <summary>Raised after notebooks, sections or notes are added, renamed, moved or deleted (not on every keystroke).</summary>
     public static event EventHandler? Changed;
 
@@ -25,21 +28,38 @@ public static class NoteStore
     /// <summary>Loads notes from disk; the very first time, creates the starter notebooks.</summary>
     public static void Load()
     {
-        Notebooks = TryRead(FilePath) ?? TryRead(FilePath + ".bak") ?? [];
+        var data = TryRead(FilePath) ?? TryRead(FilePath + ".bak");
+        Notebooks = data?.Notebooks ?? [];
+        SavedSearches = data?.SavedSearches ?? [];
         if (Notebooks.Count == 0 && !File.Exists(FilePath))
         {
             Notebooks = StarterContent.Create();
             SaveNow();
         }
+        Repair();
     }
 
-    private static List<Notebook>? TryRead(string path)
+    /// <summary>Fixes anything that could confuse the app: subpages whose parent is gone, groups that were never listed.</summary>
+    private static void Repair()
+    {
+        foreach (var b in Notebooks)
+        {
+            foreach (var s in b.Sections)
+            {
+                if (s.Group.Length > 0) AddGroupPath(b, s.Group);
+                var ids = s.Notes.Select(n => n.Id).ToHashSet();
+                foreach (var n in s.Notes)
+                    if (n.ParentId is Guid pid && (!ids.Contains(pid) || pid == n.Id)) n.ParentId = null;
+            }
+        }
+    }
+
+    private static StoreFile? TryRead(string path)
     {
         try
         {
             if (!File.Exists(path)) return null;
-            var data = JsonSerializer.Deserialize<StoreFile>(File.ReadAllText(path));
-            return data?.Notebooks;
+            return JsonSerializer.Deserialize<StoreFile>(File.ReadAllText(path));
         }
         catch
         {
@@ -49,8 +69,9 @@ public static class NoteStore
 
     private sealed class StoreFile
     {
-        public int Version { get; set; } = 1;
+        public int Version { get; set; } = 2;
         public List<Notebook> Notebooks { get; set; } = [];
+        public List<SavedSearch> SavedSearches { get; set; } = [];
     }
 
     /// <summary>Saves shortly (after typing pauses). Call <see cref="SaveNow"/> before closing.</summary>
@@ -69,7 +90,7 @@ public static class NoteStore
         try
         {
             Directory.CreateDirectory(AppSettings.Root);
-            string json = JsonSerializer.Serialize(new StoreFile { Notebooks = Notebooks }, Json);
+            string json = JsonSerializer.Serialize(new StoreFile { Notebooks = Notebooks, SavedSearches = SavedSearches }, Json);
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, json);
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
@@ -81,7 +102,8 @@ public static class NoteStore
         }
     }
 
-    private static void Commit()
+    /// <summary>Saves and tells every screen to refresh.</summary>
+    public static void Commit()
     {
         SaveNow();
         Changed?.Invoke(null, EventArgs.Empty);
@@ -91,6 +113,16 @@ public static class NoteStore
 
     public static IEnumerable<(Notebook Book, Section Section, Note Note)> AllNotes =>
         from b in Notebooks from s in b.Sections from n in s.Notes select (b, s, n);
+
+    /// <summary>Notes outside archived notebooks (what Home, Tasks, tags and search show by default).</summary>
+    public static IEnumerable<(Notebook Book, Section Section, Note Note)> ActiveNotes => AllNotes.Where(x => !x.Book.Archived);
+
+    public static IEnumerable<Notebook> ActiveNotebooks => Notebooks.Where(b => !b.Archived);
+
+    public static Note? FindNote(Guid id) => AllNotes.FirstOrDefault(x => x.Note.Id == id).Note;
+
+    public static Note? FindByTitle(string title) =>
+        ActiveNotes.Select(x => x.Note).FirstOrDefault(n => n.DisplayTitle.Equals(title.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
     public static (Notebook Book, Section Section)? Locate(Note note)
     {
@@ -102,7 +134,7 @@ public static class NoteStore
 
     public static Notebook? BookOf(Section section) => Notebooks.FirstOrDefault(b => b.Sections.Contains(section));
 
-    public static string[] AllTags => AllNotes.SelectMany(x => x.Note.Tags).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t).ToArray();
+    public static string[] AllTags => ActiveNotes.SelectMany(x => x.Note.Tags).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
     public static string NextColor(IEnumerable<string> used)
     {
@@ -162,8 +194,7 @@ public static class NoteStore
     /// <summary>Where new notes go when no section is open: the first notebook's first section (created if needed).</summary>
     public static (Notebook Book, Section Section) DefaultSection()
     {
-        if (Notebooks.Count == 0) AddNotebook("My notebook", StarterContent.Palette[0]);
-        var book = Notebooks[0];
+        var book = ActiveNotebooks.FirstOrDefault() ?? AddNotebook("My notebook", StarterContent.Palette[0]);
         if (book.Sections.Count == 0) AddSection(book, "Quick notes", book.Color);
         return (book, book.Sections[0]);
     }
@@ -201,14 +232,19 @@ public static class NoteStore
 
     public static void DeleteNote(Note note)
     {
-        if (Locate(note) is { } where) where.Section.Notes.Remove(note);
+        if (Locate(note) is { } where)
+        {
+            // Subpages move up a level rather than disappearing with their parent.
+            foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id)) child.ParentId = note.ParentId;
+            where.Section.Notes.Remove(note);
+        }
         Commit();
     }
 
     // ----- Tasks -----
 
     public static IEnumerable<NoteTask> Tasks =>
-        from x in AllNotes
+        from x in ActiveNotes
         from t in NoteFormat.Tasks(x.Note.Text)
         select new NoteTask(x.Book, x.Section, x.Note, t.Index, t.Text, t.Done);
 
@@ -223,20 +259,52 @@ public static class NoteStore
 
     // ----- Search and sorting -----
 
-    /// <summary>Notes whose title, text, tags, notebook or section contain every word of the query.</summary>
+    /// <summary>
+    /// Search. Plain words must all appear (title, text, tags, notebook or section). Filters narrow it down:
+    /// tag:name (includes nested tags), notebook:name, section:name, has:tasks, has:pictures, has:links,
+    /// is:pinned, is:favorite, is:untagged, is:subpage, edited:7d, created:30d, in:archive (search archived notebooks too).
+    /// Put spaces in values with quotes: tag:"road trip".
+    /// </summary>
     public static List<(Notebook Book, Section Section, Note Note)> Search(string query)
     {
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0) return [];
-        return AllNotes
-            .Where(x => words.All(w => Haystack(x).Contains(w, StringComparison.CurrentCultureIgnoreCase)))
-            .OrderByDescending(x => x.Note.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+        var q = SearchQuery.Parse(query);
+        if (q.IsEmpty) return [];
+        var source = q.IncludeArchived ? AllNotes : ActiveNotes;
+        return source
+            .Where(q.Matches)
+            .OrderByDescending(x => q.Words.Length > 0 && x.Note.Title.Contains(string.Join(' ', q.Words), StringComparison.CurrentCultureIgnoreCase))
             .ThenByDescending(x => x.Note.Edited)
             .ToList();
     }
 
-    private static string Haystack((Notebook Book, Section Section, Note Note) x) =>
-        $"{x.Note.Title}\n{x.Note.Text}\n{string.Join(' ', x.Note.Tags)}\n{x.Book.Name}\n{x.Section.Name}";
+    /// <summary>Built-in smart views (always shown above saved searches).</summary>
+    public static readonly SavedSearch[] SmartViews =
+    [
+        new() { Name = "Edited this week", Query = "edited:7d", Glyph = Ic.History },
+        new() { Name = "Open tasks", Query = "has:tasks", Glyph = Ic.Task },
+        new() { Name = "Pinned", Query = "is:pinned", Glyph = Ic.Pin },
+        new() { Name = "Untagged", Query = "is:untagged", Glyph = Ic.Tag },
+    ];
+
+    public static SavedSearch SaveSearch(string name, string query)
+    {
+        var s = new SavedSearch { Name = name.Trim(), Query = query.Trim(), Glyph = Ic.Search };
+        SavedSearches.Add(s);
+        Commit();
+        return s;
+    }
+
+    public static void RenameSearch(SavedSearch s, string name)
+    {
+        s.Name = name.Trim();
+        Commit();
+    }
+
+    public static void DeleteSearch(SavedSearch s)
+    {
+        SavedSearches.Remove(s);
+        Commit();
+    }
 
     public static readonly (string Key, string Label)[] SortOptions =
     [
@@ -257,6 +325,259 @@ public static class NoteStore
             "title" => pinned.ThenBy(n => n.DisplayTitle, StringComparer.CurrentCultureIgnoreCase),
             _ => pinned.ThenByDescending(n => n.Edited),
         };
+    }
+
+    // ----- Stacks, archive, favorites -----
+
+    public static string[] Stacks => Notebooks.Select(b => b.Stack).Where(st => st.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(st => st, StringComparer.CurrentCultureIgnoreCase).ToArray();
+
+    public static void SetStack(Notebook book, string stack)
+    {
+        book.Stack = stack.Trim();
+        Commit();
+    }
+
+    public static void RenameStack(string oldName, string newName)
+    {
+        foreach (var b in Notebooks.Where(b => b.Stack.Equals(oldName, StringComparison.CurrentCultureIgnoreCase))) b.Stack = newName.Trim();
+        Commit();
+    }
+
+    public static void SetArchived(Notebook book, bool archived)
+    {
+        book.Archived = archived;
+        Commit();
+    }
+
+    /// <summary>Stars or unstars a notebook, section or note.</summary>
+    public static void SetFavorite(object item, bool on)
+    {
+        switch (item)
+        {
+            case Notebook b: b.Favorite = on; break;
+            case Section s: s.Favorite = on; break;
+            case Note n: n.Favorite = on; break;
+        }
+        Commit();
+    }
+
+    public static bool IsFavorite(object item) => item switch { Notebook b => b.Favorite, Section s => s.Favorite, Note n => n.Favorite, _ => false };
+
+    /// <summary>Starred notebooks, sections and pages (not in archived notebooks), in that order.</summary>
+    public static IEnumerable<object> Favorites =>
+        ActiveNotebooks.Where(b => b.Favorite).Cast<object>()
+            .Concat(ActiveNotebooks.SelectMany(b => b.Sections).Where(s => s.Favorite))
+            .Concat(ActiveNotes.Where(x => x.Note.Favorite).Select(x => x.Note));
+
+    // ----- Section groups -----
+
+    private static void AddGroupPath(Notebook book, string path)
+    {
+        // Also make sure every parent group exists: "2026/Q1" needs "2026".
+        var parts = path.Split('/');
+        for (int i = 1; i <= parts.Length; i++)
+        {
+            string p = string.Join("/", parts.Take(i));
+            if (!book.Groups.Contains(p, StringComparer.CurrentCultureIgnoreCase)) book.Groups.Add(p);
+        }
+    }
+
+    public static string GroupParent(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
+
+    public static string GroupName(string path) => path.Contains('/') ? path[(path.LastIndexOf('/') + 1)..] : path;
+
+    /// <summary>The groups directly inside <paramref name="path"/> ("" = top level), in order.</summary>
+    public static List<string> ChildGroups(Notebook book, string path) =>
+        book.Groups.Where(g => GroupParent(g).Equals(path, StringComparison.CurrentCultureIgnoreCase)).ToList();
+
+    public static List<Section> SectionsIn(Notebook book, string path) =>
+        book.Sections.Where(s => s.Group.Equals(path, StringComparison.CurrentCultureIgnoreCase)).ToList();
+
+    public static bool InGroup(string path, string group) =>
+        path.Equals(group, StringComparison.CurrentCultureIgnoreCase) || path.StartsWith(group + "/", StringComparison.CurrentCultureIgnoreCase);
+
+    public static string AddGroup(Notebook book, string parent, string name)
+    {
+        string path = (parent.Length > 0 ? parent + "/" : "") + name.Trim().Replace("/", "-");
+        AddGroupPath(book, path);
+        Commit();
+        return path;
+    }
+
+    public static string RenameGroup(Notebook book, string path, string newName)
+    {
+        string parent = GroupParent(path);
+        string renamed = (parent.Length > 0 ? parent + "/" : "") + newName.Trim().Replace("/", "-");
+        for (int i = 0; i < book.Groups.Count; i++)
+            if (InGroup(book.Groups[i], path)) book.Groups[i] = renamed + book.Groups[i][path.Length..];
+        foreach (var s in book.Sections.Where(s => InGroup(s.Group, path))) s.Group = renamed + s.Group[path.Length..];
+        book.Groups = book.Groups.Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        Commit();
+        return renamed;
+    }
+
+    /// <summary>Removes a group but keeps what was in it: its sections and groups move up one level.</summary>
+    public static void Ungroup(Notebook book, string path)
+    {
+        string parent = GroupParent(path);
+        string Lift(string p) => (parent.Length > 0 ? parent + "/" : "") + p[(path.Length + 1)..];
+        book.Groups.RemoveAll(g => g.Equals(path, StringComparison.CurrentCultureIgnoreCase));
+        for (int i = 0; i < book.Groups.Count; i++)
+            if (InGroup(book.Groups[i], path)) book.Groups[i] = Lift(book.Groups[i]);
+        foreach (var s in book.Sections.Where(s => InGroup(s.Group, path)))
+            s.Group = s.Group.Equals(path, StringComparison.CurrentCultureIgnoreCase) ? parent : Lift(s.Group);
+        Commit();
+    }
+
+    /// <summary>Deletes a group with everything inside it.</summary>
+    public static void DeleteGroup(Notebook book, string path)
+    {
+        book.Groups.RemoveAll(g => InGroup(g, path));
+        book.Sections.RemoveAll(s => InGroup(s.Group, path));
+        Commit();
+    }
+
+    public static void MoveSection(Notebook book, Section section, string group)
+    {
+        if (group.Length > 0) AddGroupPath(book, group);
+        section.Group = group;
+        Commit();
+    }
+
+    // ----- Subpages -----
+
+    public const int MaxSubpageDepth = 2;
+
+    public static int Depth(Section section, Note note)
+    {
+        int depth = 0;
+        var current = note;
+        while (current.ParentId is Guid pid && section.Notes.FirstOrDefault(n => n.Id == pid) is Note parent && depth < 10)
+        {
+            depth++;
+            current = parent;
+        }
+        return depth;
+    }
+
+    public static IEnumerable<Note> Children(Section section, Note note) => section.Notes.Where(n => n.ParentId == note.Id);
+
+    private static int SubtreeHeight(Section section, Note note) =>
+        Children(section, note).Select(c => 1 + SubtreeHeight(section, c)).DefaultIfEmpty(0).Max();
+
+    /// <summary>Makes <paramref name="note"/> a subpage of <paramref name="parent"/> (or a top-level page if null).
+    /// Returns false if that would nest deeper than two levels.</summary>
+    public static bool SetParent(Note note, Note? parent)
+    {
+        if (Locate(note) is not { } where) return false;
+        if (parent != null)
+        {
+            if (parent == note || !where.Section.Notes.Contains(parent)) return false;
+            // No loops, and at most two levels of subpages.
+            for (var p = parent; p != null; p = p.ParentId is Guid id ? where.Section.Notes.FirstOrDefault(n => n.Id == id) : null)
+                if (p == note) return false;
+            if (Depth(where.Section, parent) + 1 + SubtreeHeight(where.Section, note) > MaxSubpageDepth) return false;
+        }
+        note.ParentId = parent?.Id;
+        Commit();
+        return true;
+    }
+
+    public static void SetCollapsed(Note note, bool collapsed)
+    {
+        note.Collapsed = collapsed;
+        Commit();
+    }
+
+    /// <summary>The section's pages as a tree in list order: (page, depth, has subpages). Subpages of collapsed pages are left out.</summary>
+    public static List<(Note Note, int Depth, bool HasChildren)> Tree(Section section, string sort)
+    {
+        var result = new List<(Note, int, bool)>();
+        var ids = section.Notes.Select(n => n.Id).ToHashSet();
+        void Add(IEnumerable<Note> level, int depth)
+        {
+            foreach (var n in Sorted(level, sort))
+            {
+                var kids = section.Notes.Where(c => c.ParentId == n.Id).ToList();
+                result.Add((n, depth, kids.Count > 0));
+                if (kids.Count > 0 && !n.Collapsed) Add(kids, depth + 1);
+            }
+        }
+        Add(section.Notes.Where(n => n.ParentId is not Guid pid || !ids.Contains(pid)), 0);
+        return result;
+    }
+
+    // ----- Tags -----
+
+    public static void AddTag(Note note, string tag)
+    {
+        tag = NoteFormat.CleanTag(tag);
+        if (tag.Length == 0 || note.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) return;
+        // Reuse the existing spelling if the tag already exists.
+        tag = AllTags.FirstOrDefault(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)) ?? tag;
+        note.Tags.Add(tag);
+        Commit();
+    }
+
+    public static void RemoveTag(Note note, string tag)
+    {
+        note.Tags.RemoveAll(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase));
+        Commit();
+    }
+
+    /// <summary>Renames a tag (and its nested tags) everywhere. Renaming to an existing tag merges them.</summary>
+    public static int RenameTag(string oldTag, string newTag)
+    {
+        newTag = NoteFormat.CleanTag(newTag);
+        if (newTag.Length == 0) return 0;
+        int changed = 0;
+        foreach (var (_, _, n) in AllNotes)
+        {
+            bool touched = false;
+            for (int i = 0; i < n.Tags.Count; i++)
+                if (NoteFormat.TagMatches(n.Tags[i], oldTag)) { n.Tags[i] = newTag + n.Tags[i][oldTag.Length..]; touched = true; }
+            if (touched) { n.Tags = n.Tags.Distinct(StringComparer.OrdinalIgnoreCase).ToList(); changed++; }
+        }
+        Commit();
+        return changed;
+    }
+
+    /// <summary>Removes a tag (and its nested tags) from every note. The notes themselves stay.</summary>
+    public static int DeleteTag(string tag)
+    {
+        int changed = 0;
+        foreach (var (_, _, n) in AllNotes)
+            if (n.Tags.RemoveAll(t => NoteFormat.TagMatches(t, tag)) > 0) changed++;
+        Commit();
+        return changed;
+    }
+
+    /// <summary>Every tag including parent levels that only exist through nesting ("Projects" for "Projects/NoteHawk"), with note counts.</summary>
+    public static List<(string Tag, int Depth, int Count)> TagTree()
+    {
+        var all = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        foreach (var t in AllTags)
+        {
+            var parts = t.Split('/');
+            for (int i = 1; i <= parts.Length; i++) all.Add(string.Join("/", parts.Take(i)));
+        }
+        return all.Select(t => (t, t.Count(c => c == '/'), ActiveNotes.Count(x => x.Note.Tags.Any(nt => NoteFormat.TagMatches(nt, t))))).ToList();
+    }
+
+    // ----- Links between pages -----
+
+    public const string LinkScheme = "notehawk://note/";
+
+    public static string LinkTo(Note note) => LinkScheme + note.Id.ToString("D");
+
+    public static Guid? LinkTarget(string? uri) =>
+        uri != null && uri.StartsWith(LinkScheme, StringComparison.OrdinalIgnoreCase) && Guid.TryParse(uri[LinkScheme.Length..].TrimEnd('/'), out var id) ? id : null;
+
+    /// <summary>Pages that link to <paramref name="note"/>.</summary>
+    public static List<(Notebook Book, Section Section, Note Note)> Backlinks(Note note)
+    {
+        string id = note.Id.ToString("D");
+        return ActiveNotes.Where(x => x.Note != note && x.Note.Xaml.Contains(LinkScheme + id, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     // ----- Scratch pad -----

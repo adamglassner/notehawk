@@ -21,7 +21,7 @@ public sealed class HomeView : UserControl
         var root = new StackPanel();
         root.Children.Add(Hero());
 
-        var recentNotes = NoteStore.AllNotes.OrderByDescending(x => x.Note.Edited).Take(4).ToList();
+        var recentNotes = NoteStore.ActiveNotes.OrderByDescending(x => x.Note.Edited).Take(4).ToList();
         root.Children.Add(SectionHeader("Recent notes", "All notes", () => MainWindow.Instance?.GoTo("notes")));
         if (recentNotes.Count == 0)
             root.Children.Add(Ui.Card(Ui.Text("No notes yet. Click New note to write your first one.", muted: true)).Also(c => c.Margin = new Thickness(0, 0, 0, 22)));
@@ -77,7 +77,7 @@ public sealed class HomeView : UserControl
         title.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont");
         title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.HeroText");
         text.Children.Add(title);
-        int notes = NoteStore.AllNotes.Count(), open = NoteStore.Tasks.Count(t => !t.Done);
+        int notes = NoteStore.ActiveNotes.Count(), open = NoteStore.Tasks.Count(t => !t.Done);
         text.Children.Add(Ui.Text($"{DateTime.Now:dddd, MMMM d}  ·  {notes} note{(notes == 1 ? "" : "s")}  ·  {open} task{(open == 1 ? "" : "s")} to do", size: 14, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
         dock.Children.Add(text);
         hero.Child = dock;
@@ -212,7 +212,7 @@ public sealed class HomeView : UserControl
     {
         var sp = new StackPanel();
         sp.Children.Add(Ui.CardHeader(Ic.Pin, "Pinned"));
-        var pinned = NoteStore.AllNotes.Where(x => x.Note.Pinned).ToList();
+        var pinned = NoteStore.ActiveNotes.Where(x => x.Note.Pinned).ToList();
         if (pinned.Count == 0) sp.Children.Add(Ui.Wrap("Right-click a note and choose Pin to top to keep it here.", muted: true));
         foreach (var (_, _, note) in pinned)
             sp.Children.Add(LinkRow(Ic.Note, note.DisplayTitle, NoteFormat.Friendly(note.Edited), () => MainWindow.Instance?.OpenNote(note)));
@@ -226,7 +226,7 @@ public sealed class HomeView : UserControl
         add.Content = Ui.Icon(Ic.BookAdd, 15);
         add.Click += (_, _) => MainWindow.Instance?.NewNotebook();
         sp.Children.Add(Ui.CardHeader(Ic.Notebook, "Notebooks", null, add));
-        foreach (var book in NoteStore.Notebooks)
+        foreach (var book in NoteStore.ActiveNotebooks)
         {
             var b = LinkRow(null, book.Name, $"{book.NoteCount} page{(book.NoteCount == 1 ? "" : "s")}", () => MainWindow.Instance?.OpenNotebook(book));
             ((DockPanel)b.Content).Children.Insert(0, Ui.Dot(book.Color, 10).Also(d => { d.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(d, Dock.Left); }));
@@ -251,15 +251,15 @@ public sealed class HomeView : UserControl
     private static FrameworkElement Tags()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.CardHeader(Ic.Tag, "Tags"));
+        sp.Children.Add(Ui.CardHeader(Ic.Tag, "Tags", null, new Button { Style = Ui.S("LinkButton"), Content = "All tags" }.Also(b => b.Click += (_, _) => MainWindow.Instance?.GoTo("tags"))));
         var wrap = new WrapPanel();
         foreach (var tag in NoteStore.AllTags)
         {
-            var chip = Ui.Chip(tag, Ic.Tag);
+            var chip = Ui.Chip(NoteFormat.TagLabel(tag), Ic.Tag);
             chip.Margin = new Thickness(0, 0, 6, 6);
             chip.Cursor = Cursors.Hand;
-            chip.ToolTip = $"Search for \"{tag}\"";
-            chip.MouseLeftButtonUp += (_, _) => MainWindow.Instance?.OpenSearch(tag);
+            chip.ToolTip = $"Show notes tagged {NoteFormat.TagLabel(tag)}";
+            chip.MouseLeftButtonUp += (_, _) => MainWindow.Instance?.OpenSearch($"tag:\"{tag}\"");
             wrap.Children.Add(chip);
         }
         if (wrap.Children.Count == 0) sp.Children.Add(Ui.Wrap("No tags yet.", muted: true));

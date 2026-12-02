@@ -9,6 +9,14 @@ public sealed class Notebook
     public DateTime Created { get; set; } = DateTime.Now;
     public List<Section> Sections { get; set; } = [];
 
+    /// <summary>Stack this notebook belongs to ("" = none). Stacks group notebooks in the sidebar.</summary>
+    public string Stack { get; set; } = "";
+    /// <summary>Archived notebooks are hidden from the sidebar, Home, Tasks and search (unless asked for).</summary>
+    public bool Archived { get; set; }
+    public bool Favorite { get; set; }
+    /// <summary>Section groups as paths ("2026", "2026/Q1"). Sections name their group in <see cref="Section.Group"/>.</summary>
+    public List<string> Groups { get; set; } = [];
+
     public int NoteCount => Sections.Sum(s => s.Notes.Count);
     public DateTime LastEdited => Sections.SelectMany(s => s.Notes).Select(n => n.Edited).DefaultIfEmpty(Created).Max();
 }
@@ -20,6 +28,9 @@ public sealed class Section
     public string Name { get; set; } = "Section";
     public string Color { get; set; } = "#7C5CFF";
     public List<Note> Notes { get; set; } = [];
+    /// <summary>The section group this section is in ("" = top level of the notebook).</summary>
+    public string Group { get; set; } = "";
+    public bool Favorite { get; set; }
 }
 
 /// <summary>One page/note. The body is a WPF FlowDocument saved as XAML, plus its plain text for search,
@@ -34,6 +45,11 @@ public sealed class Note
     public DateTime Edited { get; set; } = DateTime.Now;
     public List<string> Tags { get; set; } = [];
     public bool Pinned { get; set; }
+    public bool Favorite { get; set; }
+    /// <summary>Set for subpages: the page this one sits under (same section).</summary>
+    public Guid? ParentId { get; set; }
+    /// <summary>For pages with subpages: whether the subpages are hidden in the list.</summary>
+    public bool Collapsed { get; set; }
 
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title.Trim();
 
@@ -51,6 +67,15 @@ public sealed class Note
     public int WordCount => (Title + " " + Text).Split([' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).Count(w => w is not ("☐" or "☑"));
 }
 
+/// <summary>A search you saved (or a built-in smart view). Query uses the search box's syntax, e.g. "tag:work has:tasks".</summary>
+public sealed class SavedSearch
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Query { get; set; } = "";
+    public string Glyph { get; set; } = "";
+}
+
 /// <summary>A checklist line inside a note ("☐ Buy milk" / "☑ Buy milk").</summary>
 public sealed record NoteTask(Notebook Book, Section Section, Note Note, int Index, string Text, bool Done);
 
@@ -58,6 +83,16 @@ public static class NoteFormat
 {
     public const char Open = '☐';
     public const char Done = '☑';
+
+    /// <summary>Tags nest with "/": "Projects/NoteHawk" shows as "Projects › NoteHawk".</summary>
+    public static string TagLabel(string tag) => string.Join(" › ", tag.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    /// <summary>Cleans up a typed tag: trims spaces around "/" and drops empty parts.</summary>
+    public static string CleanTag(string tag) => string.Join("/", tag.Replace('›', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    /// <summary>True for the tag itself and its nested tags ("Projects" matches "Projects/NoteHawk").</summary>
+    public static bool TagMatches(string tag, string wanted) =>
+        tag.Equals(wanted, StringComparison.OrdinalIgnoreCase) || tag.StartsWith(wanted + "/", StringComparison.OrdinalIgnoreCase);
 
     public static string Friendly(DateTime when)
     {

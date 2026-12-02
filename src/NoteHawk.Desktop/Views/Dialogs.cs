@@ -103,6 +103,34 @@ public sealed class ConfirmDialog : DialogShell
     protected override string? TrySave() => null;
 }
 
+/// <summary>A single text box (names for groups, stacks, saved searches, tags…).</summary>
+public sealed class TextPromptDialog : DialogShell
+{
+    private readonly TextBox _box;
+    public string Value => _box.Text.Trim();
+
+    public TextPromptDialog(string title, string subtitle, string saveText, string initial, string label, IEnumerable<string>? suggestions = null)
+        : base(title, subtitle, allowDelete: false, saveText, width: 460)
+    {
+        _box = AddField(label, new TextBox { Text = initial, FontSize = 15, MaxLength = 120 }, required: true);
+        var list = suggestions?.Where(x => x.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).Take(12).ToList();
+        if (list is { Count: > 0 })
+        {
+            var wrap = new WrapPanel();
+            foreach (var option in list)
+            {
+                var chip = new Button { Style = Ui.S("GhostButton"), Content = option, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 10, 4) };
+                chip.Click += (_, _) => { _box.Text = option; _box.Focus(); _box.SelectAll(); };
+                wrap.Children.Add(chip);
+            }
+            AddField("Or pick one", wrap);
+        }
+        Loaded += (_, _) => { _box.Focus(); _box.SelectAll(); };
+    }
+
+    protected override string? TrySave() => Value.Length == 0 ? "Please type something." : null;
+}
+
 /// <summary>Shortcuts for the dialogs used around the app.</summary>
 public static class Prompts
 {
@@ -110,6 +138,12 @@ public static class Prompts
     {
         var d = new NameColorDialog(title, subtitle, saveText, name, color, what);
         return d.ShowDialog() == true ? (d.NameText, d.ColorHex) : null;
+    }
+
+    public static string? AskText(string title, string subtitle, string saveText, string initial, string label, IEnumerable<string>? suggestions = null)
+    {
+        var d = new TextPromptDialog(title, subtitle, saveText, initial, label, suggestions);
+        return d.ShowDialog() == true ? d.Value : null;
     }
 
     public static bool Confirm(string title, string message, string confirmText) =>

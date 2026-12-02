@@ -88,6 +88,9 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <!-- Favorites and saved searches (built in code) -->
+                        <StackPanel x:Name="ExtraLists" />
+
                         <DockPanel Margin="14,18,4,6">
                             <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Padding="4" MinHeight="24" Click="NewNotebook_Click"
                                     Foreground="{DynamicResource Brush.SidebarMuted}" ToolTip="New notebook" AutomationProperties.Name="New notebook">

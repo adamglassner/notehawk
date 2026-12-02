@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 (2026-12-02)
+
+More ways to organize.
+
+- **Stacks:** group notebooks (right-click a notebook › Move to stack). Stacks fold up in the sidebar and group the Notebooks page and the notebook switcher.
+- **Section groups:** folders of section tabs that can nest (Add › New section group). Click a group to see its sections, ‹ to go back up; right-click to rename, ungroup or delete; right-click a section › Move to group.
+- **Subpages:** right-click a page › New subpage, Make subpage (of the page above) or Promote. Two levels deep, with arrows to fold them in the list. Deleting a page moves its subpages up.
+- **Outline:** the Outline button lists the page's headings; click one to jump to it, or fold the text under it. Folded headings stay folded next time, and folded text is still saved, searched and exported.
+- **Tags:** + Tag under a page's title (with suggestions), × to remove. Nest with a slash (Projects/NoteHawk). The Tags page lists them with counts; rename, merge or delete them.
+- **Favorites:** star notebooks, sections and pages; they appear at the top of the sidebar.
+- **Searches:** filters like tag:, notebook:, section:, has:tasks, has:pictures, has:links, is:pinned, is:favorite, is:untagged, is:subpage, edited:7d, created:30d and in:archive. Smart views (Edited this week, Open tasks, Pinned, Untagged) and your saved searches are in the sidebar.
+- **Links between pages:** type [[Page name]] (a new page is made if it doesn't exist), or use the Link button (Ctrl+K) for a page or web address. Pages show what links to them ("Linked from").
+- **Archive:** right-click a notebook › Archive to hide it from the sidebar, Home, Tasks and search. It stays on the Notebooks page.
+
 ## 0.3.0 (2026-12-02)
 
 Pictures, alignment, a color picker, and import/export.

@@ -16,6 +16,8 @@ public sealed class NotesView : UserControl
 {
     public Notebook? Book { get; private set; }
     public Section? Section { get; private set; }
+    /// <summary>The section group whose tabs are showing ("" = the notebook's top level).</summary>
+    public string GroupPath { get; private set; } = "";
     public Note? Current => Editor.Note;
     public NoteEditor Editor { get; } = new();
 
@@ -26,6 +28,7 @@ public sealed class NotesView : UserControl
     private readonly TextBox _filter = new() { Padding = new Thickness(30, 6, 8, 6), MinHeight = 34 };
     private readonly TextBlock _crumbs = Ui.Text("", muted: true, size: 12.5);
     private readonly Button _pin = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32 };
+    private readonly Button _star = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32 };
     private readonly Button _notebookButton = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(8, 6, 10, 6), Margin = new Thickness(0, 0, 14, 8), ToolTip = "Switch notebook" };
     private readonly Dictionary<Note, Border> _cards = [];
 
@@ -58,10 +61,18 @@ public sealed class NotesView : UserControl
 
     public void ShowBook(Notebook? book)
     {
-        Open(book, book?.Sections.FirstOrDefault(), null);
+        var first = book == null ? null : NoteStore.SectionsIn(book, "").FirstOrDefault() ?? book.Sections.FirstOrDefault();
+        Open(book, first, null, first?.Group ?? "");
     }
 
-    public void ShowSection(Section section) => Open(Book, section, null);
+    public void ShowSection(Section section) => Open(NoteStore.BookOf(section) ?? Book, section, null);
+
+    /// <summary>Shows the tabs inside a section group (and opens its first section).</summary>
+    public void OpenGroup(string path)
+    {
+        if (Book == null) return;
+        Open(Book, NoteStore.SectionsIn(Book, path).FirstOrDefault(), null, path);
+    }
 
     public void ShowNote(Note note)
     {
@@ -71,11 +82,12 @@ public sealed class NotesView : UserControl
         UpdateHeader();
     }
 
-    private void Open(Notebook? book, Section? section, Note? note)
+    private void Open(Notebook? book, Section? section, Note? note, string? group = null)
     {
         Editor.Flush();
         Book = book;
         Section = section;
+        GroupPath = group ?? section?.Group ?? "";
         _filter.Text = "";
         BuildTabs();
         BuildList();
@@ -89,6 +101,8 @@ public sealed class NotesView : UserControl
         // Something was added, renamed or deleted (maybe elsewhere): keep what's open if it still exists.
         if (Book != null && !NoteStore.Notebooks.Contains(Book)) { ShowBook(NoteStore.Notebooks.FirstOrDefault()); return; }
         if (Section != null && Book != null && !Book.Sections.Contains(Section)) { ShowBook(Book); return; }
+        if (Book != null && GroupPath.Length > 0 && !Book.Groups.Contains(GroupPath, StringComparer.CurrentCultureIgnoreCase))
+            GroupPath = Section?.Group ?? "";
         BuildTabs();
         BuildList();
         if (Editor.Note != null && NoteStore.Locate(Editor.Note) == null) Editor.Show(Visible().FirstOrDefault());
@@ -100,7 +114,7 @@ public sealed class NotesView : UserControl
     // ===== Creating and deleting =====
 
     /// <summary>Adds an untitled page to the open section (making a notebook/section if there are none) and opens it.</summary>
-    public Note NewPage()
+    public Note NewPage(Note? parent = null)
     {
         if (Book == null || Section == null)
         {
@@ -110,6 +124,12 @@ public sealed class NotesView : UserControl
             Open(b, s, null);
         }
         var note = NoteStore.AddNote(Section!);
+        if (parent != null && Section!.Notes.Contains(parent))
+        {
+            if (parent.Collapsed) parent.Collapsed = false;
+            if (!NoteStore.SetParent(note, parent)) Toaster.Show("Subpages can only go two levels deep, so this one was added as a regular page.");
+            BuildList();
+        }
         ShowNote(note);
         if (!SelfTest.IsRunning) Dispatcher.BeginInvoke(() => Editor.TitleBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
         return note;
@@ -119,8 +139,100 @@ public sealed class NotesView : UserControl
     {
         if (Book == null) { MainWindow.Instance?.NewNotebook(); return; }
         var color = NoteStore.NextColor(Book.Sections.Select(s => s.Color));
-        if (Prompts.AskName("New section", $"Add a tabbed section to {Book.Name}.", "Add section", "", color, "Section") is { } r)
-            Open(Book, NoteStore.AddSection(Book, r.Name, r.Color), null);
+        string where = GroupPath.Length > 0 ? $"the {NoteStore.GroupName(GroupPath)} group" : Book.Name;
+        if (Prompts.AskName("New section", $"Add a tabbed section to {where}.", "Add section", "", color, "Section") is { } r)
+        {
+            var section = NoteStore.AddSection(Book, r.Name, r.Color);
+            if (GroupPath.Length > 0) NoteStore.MoveSection(Book, section, GroupPath);
+            Open(Book, section, null);
+        }
+    }
+
+    private void AddGroup()
+    {
+        if (Book == null) return;
+        if (Prompts.AskText("New section group", "Section groups hold sections (and other groups), like folders of tabs.", "Create group", "", "Group name") is string name)
+        {
+            string path = NoteStore.AddGroup(Book, GroupPath, name);
+            OpenGroup(path);
+        }
+    }
+
+    private void RenameGroup(string path)
+    {
+        if (Book == null) return;
+        if (Prompts.AskText("Rename section group", "", "Save", NoteStore.GroupName(path), "Group name") is string name)
+        {
+            string renamed = NoteStore.RenameGroup(Book, path, name);
+            if (NoteStore.InGroup(GroupPath, path)) GroupPath = renamed + GroupPath[path.Length..];
+            BuildTabs();
+        }
+    }
+
+    private void UngroupGroup(string path)
+    {
+        if (Book == null) return;
+        if (NoteStore.InGroup(GroupPath, path)) GroupPath = NoteStore.GroupParent(path);
+        NoteStore.Ungroup(Book, path);
+    }
+
+    private void DeleteGroup(string path)
+    {
+        if (Book == null) return;
+        var sections = Book.Sections.Where(s => NoteStore.InGroup(s.Group, path)).ToList();
+        int pages = sections.Sum(s => s.Notes.Count);
+        if (!Prompts.Confirm("Delete section group?", $"\"{NoteStore.GroupName(path)}\" with {sections.Count} section{(sections.Count == 1 ? "" : "s")} and {pages} page{(pages == 1 ? "" : "s")} will be deleted for good. To keep what's inside, choose Ungroup instead.", "Delete group")) return;
+        if (NoteStore.InGroup(GroupPath, path)) GroupPath = NoteStore.GroupParent(path);
+        NoteStore.DeleteGroup(Book, path);
+    }
+
+    /// <summary>Lists where a section can move: the top level, every group, or a new group.</summary>
+    private void MoveSectionMenu(Section section, FrameworkElement anchor)
+    {
+        if (Book == null) return;
+        var book = Book;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = "Move section to…", IsEnabled = false });
+        if (section.Group.Length > 0) menu.Items.Add(Item(Ic.Notebook, $"{book.Name} (top level)", () => NoteStore.MoveSection(book, section, "")));
+        foreach (var g in book.Groups.OrderBy(g => g, StringComparer.CurrentCultureIgnoreCase))
+        {
+            if (g.Equals(section.Group, StringComparison.CurrentCultureIgnoreCase)) continue;
+            string path = g;
+            menu.Items.Add(Item(Ic.Folder, new string(' ', 3 * path.Count(c => c == '/')) + NoteStore.GroupName(path), () => NoteStore.MoveSection(book, section, path)));
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Ic.Add, "New group…", () =>
+        {
+            if (Prompts.AskText("New section group", $"Create a group and move \"{section.Name}\" into it.", "Create and move", "", "Group name") is string name)
+                NoteStore.MoveSection(book, section, NoteStore.AddGroup(book, section.Group, name));
+        }));
+        menu.IsOpen = true;
+    }
+
+    // ===== Subpages =====
+
+    /// <summary>Makes a page a subpage of the page above it in the list (like pressing Tab in OneNote).</summary>
+    public bool MakeSubpage(Note note)
+    {
+        if (Section == null) return false;
+        var tree = NoteStore.Tree(Section, App.Settings.NoteSort);
+        int i = tree.FindIndex(t => t.Note == note);
+        if (i <= 0) { Toaster.Show("There's no page above this one to put it under."); return false; }
+        int depth = tree[i].Depth;
+        var above = tree.Take(i).LastOrDefault(t => t.Depth == depth);
+        if (above.Note == null) { Toaster.Show("There's no page at the same level above this one."); return false; }
+        if (!NoteStore.SetParent(note, above.Note)) { Toaster.Show("Subpages can only go two levels deep."); return false; }
+        if (above.Note.Collapsed) NoteStore.SetCollapsed(above.Note, false);
+        return true;
+    }
+
+    /// <summary>Moves a subpage up one level.</summary>
+    public void Promote(Note note)
+    {
+        if (Section == null || note.ParentId is not Guid pid) return;
+        var parent = Section.Notes.FirstOrDefault(n => n.Id == pid);
+        var grand = parent?.ParentId is Guid gid ? Section.Notes.FirstOrDefault(n => n.Id == gid) : null;
+        NoteStore.SetParent(note, grand);
     }
 
     private void EditSection(Section section)
@@ -172,14 +284,18 @@ public sealed class NotesView : UserControl
     private void NotebookMenu()
     {
         var menu = new ContextMenu { PlacementTarget = _notebookButton, Placement = PlacementMode.Bottom };
-        foreach (var book in NoteStore.Notebooks)
+        foreach (var stack in NoteStore.ActiveNotebooks.GroupBy(b => b.Stack).OrderBy(g => g.Key.Length == 0 ? 1 : 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(Ui.Dot(book.Color, 10).Also(d => d.Margin = new Thickness(0, 0, 10, 0)));
-            row.Children.Add(new TextBlock { Text = book.Name, FontWeight = book == Book ? FontWeights.SemiBold : FontWeights.Normal });
-            var mi = new MenuItem { Header = row };
-            mi.Click += (_, _) => ShowBook(book);
-            menu.Items.Add(mi);
+            if (stack.Key.Length > 0) menu.Items.Add(new MenuItem { Header = stack.Key.ToUpperInvariant(), IsEnabled = false, FontSize = 11 });
+            foreach (var book in stack)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(stack.Key.Length > 0 ? 10 : 0, 0, 0, 0) };
+                row.Children.Add(Ui.Dot(book.Color, 10).Also(d => d.Margin = new Thickness(0, 0, 10, 0)));
+                row.Children.Add(new TextBlock { Text = book.Name, FontWeight = book == Book ? FontWeights.SemiBold : FontWeights.Normal });
+                var mi = new MenuItem { Header = row };
+                mi.Click += (_, _) => ShowBook(book);
+                menu.Items.Add(mi);
+            }
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Ic.BookAdd, "New notebook…", () => MainWindow.Instance?.NewNotebook()));
@@ -191,6 +307,9 @@ public sealed class NotesView : UserControl
             foreach (var mi in ExportUi.Items(() => book.Sections.SelectMany(s => NoteStore.Sorted(s.Notes, App.Settings.NoteSort)).ToList(), "notebook", book.Name)) menu.Items.Add(mi);
             menu.Items.Add(new Separator());
             menu.Items.Add(Item(Ic.Compose, "Rename notebook…", () => MainWindow.Instance?.EditNotebook(book)));
+            menu.Items.Add(Item(Ic.Star, book.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(book, !book.Favorite)));
+            menu.Items.Add(Item(Ic.Notebook, "Move to stack…", () => MainWindow.Instance?.ChooseStack(book)));
+            menu.Items.Add(Item(Ic.Folder, book.Archived ? "Unarchive" : "Archive notebook", () => MainWindow.Instance?.ToggleArchive(book)));
             menu.Items.Add(Item(Ic.Delete, "Delete notebook…", () => MainWindow.Instance?.DeleteNotebook(book), danger: true));
         }
         menu.IsOpen = true;
@@ -222,14 +341,66 @@ public sealed class NotesView : UserControl
 
         _tabs.Children.Clear();
         if (Book != null)
-            foreach (var section in Book.Sections)
+        {
+            if (GroupPath.Length > 0) _tabs.Children.Add(UpTab());
+            foreach (var group in NoteStore.ChildGroups(Book, GroupPath))
+                _tabs.Children.Add(GroupTab(group));
+            foreach (var section in NoteStore.SectionsIn(Book, GroupPath))
                 _tabs.Children.Add(SectionTab(section));
+        }
 
-        var add = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(12, 8, 12, 8), ToolTip = "Add a section", VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
-        add.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Icon(Ic.Add, 13, "Brush.TextMuted"), Ui.Text("Add section", muted: true, size: 13).Also(t => t.Margin = new Thickness(6, 0, 0, 0)) } };
-        add.Click += (_, _) => AddSection();
+        var add = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(12, 8, 12, 8), ToolTip = "Add a section or section group", VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
+        add.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Icon(Ic.Add, 13, "Brush.TextMuted"), Ui.Text("Add", muted: true, size: 13).Also(t => t.Margin = new Thickness(6, 0, 0, 0)), Ui.Icon(Ic.ChevronDown, 9, "Brush.TextMuted").Also(i => i.Margin = new Thickness(6, 2, 0, 0)) } };
+        add.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = add, Placement = PlacementMode.Bottom };
+            menu.Items.Add(Item(Ic.Section, "New section…", AddSection));
+            menu.Items.Add(Item(Ic.Folder, "New section group…", AddGroup));
+            menu.IsOpen = true;
+        };
         System.Windows.Automation.AutomationProperties.SetName(add, "Add section");
         _tabs.Children.Add(add);
+    }
+
+    /// <summary>"‹ Up" tab shown inside a section group, with the group's name.</summary>
+    private UIElement UpTab()
+    {
+        string parent = NoteStore.GroupParent(GroupPath);
+        var tab = new Border { CornerRadius = new CornerRadius(10, 10, 0, 0), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Padding = new Thickness(10, 9, 12, 10), ToolTip = parent.Length > 0 ? $"Back to {NoteStore.GroupName(parent)}" : $"Back to {Book?.Name}" };
+        tab.SetResourceReference(Border.BackgroundProperty, "Brush.AccentSoft");
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Ui.Icon(Ic.ChevronLeft, 12, "Brush.Accent").Also(i => i.Margin = new Thickness(0, 1, 6, 0)));
+        row.Children.Add(Ui.Icon(Ic.Folder, 14, "Brush.Accent", filled: true).Also(i => i.Margin = new Thickness(0, 0, 6, 0)));
+        row.Children.Add(Ui.Text(NoteStore.GroupName(GroupPath), size: 13.5, weight: FontWeights.SemiBold));
+        tab.Child = row;
+        tab.MouseLeftButtonUp += (_, _) => OpenGroup(parent);
+        System.Windows.Automation.AutomationProperties.SetName(tab, "Back up");
+        return tab;
+    }
+
+    private UIElement GroupTab(string path)
+    {
+        var tab = new Border { CornerRadius = new CornerRadius(10, 10, 0, 0), BorderThickness = new Thickness(1, 1, 1, 0), Margin = new Thickness(0, 0, 4, -1), Cursor = Cursors.Hand, Padding = new Thickness(12, 11, 14, 10) };
+        tab.SetResourceReference(Border.BorderBrushProperty, "Brush.Bg");
+        tab.SetResourceReference(Border.BackgroundProperty, "Brush.Bg");
+        int count = Book == null ? 0 : Book.Sections.Count(s => NoteStore.InGroup(s.Group, path));
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Ui.Icon(Ic.Folder, 14, "Brush.TextMuted", filled: true).Also(i => i.Margin = new Thickness(0, 0, 7, 0)));
+        row.Children.Add(Ui.Text(NoteStore.GroupName(path), muted: true, size: 13.5).Also(t => t.MaxWidth = 180));
+        tab.Child = row;
+        tab.ToolTip = $"Section group · {count} section{(count == 1 ? "" : "s")} · right-click for options";
+        tab.MouseEnter += (_, _) => tab.SetResourceReference(Border.BackgroundProperty, "Brush.SurfaceAlt");
+        tab.MouseLeave += (_, _) => tab.SetResourceReference(Border.BackgroundProperty, "Brush.Bg");
+        tab.MouseLeftButtonUp += (_, _) => OpenGroup(path);
+        var menu = new ContextMenu();
+        menu.Items.Add(Item(Ic.Folder, "Open group", () => OpenGroup(path)));
+        menu.Items.Add(Item(Ic.Compose, "Rename group…", () => RenameGroup(path)));
+        menu.Items.Add(Item(Ic.ChevronLeft, "Ungroup (keep its sections)", () => UngroupGroup(path)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Ic.Delete, "Delete group and its sections…", () => DeleteGroup(path), danger: true));
+        tab.ContextMenu = menu;
+        System.Windows.Automation.AutomationProperties.SetName(tab, "Group " + NoteStore.GroupName(path));
+        return tab;
     }
 
     private UIElement SectionTab(Section section)
@@ -252,6 +423,8 @@ public sealed class NotesView : UserControl
         var menu = new ContextMenu();
         menu.Items.Add(Item(Ic.NoteAdd, "New page here", () => { ShowSection(section); NewPage(); }));
         menu.Items.Add(Item(Ic.Compose, "Rename or recolor…", () => EditSection(section)));
+        menu.Items.Add(Item(Ic.Folder, "Move to group…", () => MoveSectionMenu(section, tab)));
+        menu.Items.Add(Item(Ic.Star, section.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(section, !section.Favorite)));
         menu.Items.Add(new Separator());
         foreach (var mi in ExportUi.Items(() => NoteStore.Sorted(section.Notes, App.Settings.NoteSort).ToList(), "section", section.Name)) menu.Items.Add(mi);
         menu.Items.Add(new Separator());
@@ -334,26 +507,30 @@ public sealed class NotesView : UserControl
 
     public void Filter(string text) => _filter.Text = text;
 
-    /// <summary>The open section's pages in list order (sorted and filtered).</summary>
-    public List<Note> Visible()
+    /// <summary>The open section's pages in list order: a tree of pages and subpages, or a flat list while filtering.</summary>
+    public List<Note> Visible() => Rows().Select(r => r.Note).ToList();
+
+    private List<(Note Note, int Depth, bool HasChildren)> Rows()
     {
         if (Section == null) return [];
         var words = _filter.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return NoteStore.Tree(Section, App.Settings.NoteSort);
         var notes = Section.Notes.Where(n => words.All(w => (n.Title + "\n" + n.Text + "\n" + string.Join(' ', n.Tags)).Contains(w, StringComparison.CurrentCultureIgnoreCase)));
-        return NoteStore.Sorted(notes, App.Settings.NoteSort).ToList();
+        return NoteStore.Sorted(notes, App.Settings.NoteSort).Select(n => (n, 0, false)).ToList();
     }
 
     private void BuildList()
     {
-        _listTitle.Text = Section?.Name ?? "No sections";
+        _listTitle.Text = Section?.Name ?? (GroupPath.Length > 0 ? "No sections in this group" : "No sections");
         int total = Section?.Notes.Count ?? 0;
-        var visible = Visible();
+        var rows = Rows();
+        var visible = rows.Select(r => r.Note).ToList();
         _listCount.Text = _filter.Text.Length > 0 ? $"{visible.Count} of {total} pages" : total == 1 ? "1 page" : $"{total} pages";
         _list.Children.Clear();
         _cards.Clear();
-        foreach (var note in visible)
+        foreach (var (note, depth, hasChildren) in rows)
         {
-            var card = NoteCard(note);
+            var card = NoteCard(note, depth, hasChildren);
             _cards[note] = card;
             _list.Children.Add(card);
         }
@@ -364,10 +541,10 @@ public sealed class NotesView : UserControl
         }
     }
 
-    private Border NoteCard(Note note)
+    private Border NoteCard(Note note, int depth = 0, bool hasChildren = false)
     {
-        var card = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 4), Cursor = Cursors.Hand, BorderThickness = new Thickness(1) };
-        FillCard(card, note);
+        var card = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(20 * depth, 0, 0, 4), Cursor = Cursors.Hand, BorderThickness = new Thickness(1) };
+        FillCard(card, note, hasChildren);
         card.MouseEnter += (_, _) => { if (note != Current) card.SetResourceReference(Border.BackgroundProperty, "Brush.SurfaceAlt"); };
         card.MouseLeave += (_, _) => { if (note != Current) card.SetResourceReference(Border.BackgroundProperty, "Brush.Surface"); };
         card.MouseLeftButtonUp += (_, _) => { if (note != Current) ShowNote(note); };
@@ -375,7 +552,12 @@ public sealed class NotesView : UserControl
         menu.Opened += (_, _) =>
         {
             menu.Items.Clear();
+            menu.Items.Add(Item(Ic.NoteAdd, "New subpage", () => NewPage(note)));
+            menu.Items.Add(Item(Ic.Indent, "Make subpage (of the page above)", () => MakeSubpage(note)));
+            if (note.ParentId != null) menu.Items.Add(Item(Ic.ChevronLeft, "Promote (move up a level)", () => Promote(note)));
+            menu.Items.Add(new Separator());
             menu.Items.Add(Item(Ic.Pin, note.Pinned ? "Unpin" : "Pin to top", () => TogglePin(note)));
+            menu.Items.Add(Item(Ic.Star, note.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(note, !note.Favorite)));
             foreach (var mi in ExportUi.Items(() => [note], "page", note.DisplayTitle)) menu.Items.Add(mi);
             menu.Items.Add(Item(Ic.Delete, "Delete page…", () => DeleteNote(note), danger: true));
         };
@@ -385,10 +567,21 @@ public sealed class NotesView : UserControl
         return card;
     }
 
-    private static void FillCard(Border card, Note note)
+    private void FillCard(Border card, Note note, bool hasChildren)
     {
         var text = new StackPanel();
         var titleRow = new DockPanel();
+        if (hasChildren)
+        {
+            // Show/hide this page's subpages
+            var toggle = new Border { Width = 18, Height = 18, Margin = new Thickness(-6, 0, 4, 0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = note.Collapsed ? "Show subpages" : "Hide subpages" };
+            toggle.Child = Ui.Icon(note.Collapsed ? Ic.ChevronRight : Ic.ChevronDown, 10, "Brush.TextMuted").Also(i => i.HorizontalAlignment = HorizontalAlignment.Center);
+            toggle.MouseLeftButtonUp += (_, e) => { e.Handled = true; NoteStore.SetCollapsed(note, !note.Collapsed); };
+            System.Windows.Automation.AutomationProperties.SetName(toggle, note.Collapsed ? "Show subpages" : "Hide subpages");
+            DockPanel.SetDock(toggle, Dock.Left);
+            titleRow.Children.Add(toggle);
+        }
+        if (note.Favorite) titleRow.Children.Add(Ui.Icon(Ic.Star, 12, "Brush.Amber", filled: true).Also(i => { i.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(i, Dock.Left); }));
         if (note.Pinned) titleRow.Children.Add(Ui.Icon(Ic.Pin, 12, "Brush.Accent", filled: true).Also(i => { i.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(i, Dock.Left); }));
         titleRow.Children.Add(Ui.Text(note.DisplayTitle, muted: string.IsNullOrWhiteSpace(note.Title), size: 14, weight: FontWeights.SemiBold));
         text.Children.Add(titleRow);
@@ -408,7 +601,8 @@ public sealed class NotesView : UserControl
 
     private void RefreshCard(Note? note)
     {
-        if (note != null && _cards.TryGetValue(note, out var card)) FillCard(card, note);
+        if (note != null && _cards.TryGetValue(note, out var card) && Section != null)
+            FillCard(card, note, NoteStore.Children(Section, note).Any());
         UpdateHeader();
     }
 
@@ -431,9 +625,13 @@ public sealed class NotesView : UserControl
         var top = new DockPanel { Margin = new Thickness(24, 14, 20, 8) };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         _pin.SetResourceReference(ForegroundProperty, "Brush.Text");
+        _star.SetResourceReference(ForegroundProperty, "Brush.Text");
+        _star.Click += (_, _) => { if (Current != null) NoteStore.SetFavorite(Current, !Current.Favorite); };
+        System.Windows.Automation.AutomationProperties.SetName(_star, "Favorite");
         _pin.Click += (_, _) => { if (Current != null) TogglePin(Current); };
         System.Windows.Automation.AutomationProperties.SetName(_pin, "Pin");
         actions.Children.Add(Ui.ToolButton("Page history", Ic.History, "Page history (coming soon)"));
+        actions.Children.Add(_star);
         actions.Children.Add(_pin);
         actions.Children.Add(Ui.SoonButton("Sharing", Ic.Share, "Share", "PrimaryButton").Also(b => { b.Margin = new Thickness(8, 0, 6, 0); b.Padding = new Thickness(14, 7, 14, 7); }));
         var more = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32, ToolTip = "More" };
@@ -463,10 +661,15 @@ public sealed class NotesView : UserControl
 
     private void UpdateHeader()
     {
-        _crumbs.Text = Book == null ? "" : Section == null ? Book.Name : $"{Book.Name}  ›  {Section.Name}";
+        string group = GroupPath.Length > 0 ? "  ›  " + string.Join("  ›  ", GroupPath.Split('/')) : "";
+        _crumbs.Text = Book == null ? "" : Section == null ? Book.Name + group : $"{Book.Name}{group}  ›  {Section.Name}";
         bool pinned = Current?.Pinned == true;
         _pin.Content = Ui.Icon(Ic.Pin, 15, pinned ? "Brush.Accent" : null, filled: pinned);
         _pin.ToolTip = pinned ? "Unpin" : "Pin to top";
         _pin.IsEnabled = Current != null;
+        bool fav = Current?.Favorite == true;
+        _star.Content = Ui.Icon(Ic.Star, 15, fav ? "Brush.Amber" : null, filled: fav);
+        _star.ToolTip = fav ? "Remove from favorites" : "Add to favorites";
+        _star.IsEnabled = Current != null;
     }
 }
