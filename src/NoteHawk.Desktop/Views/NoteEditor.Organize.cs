@@ -477,7 +477,7 @@ public sealed partial class NoteEditor
                 anchor = copy;
             }
         }
-        foreach (var p in clone.Blocks.OfType<Paragraph>())
+        foreach (var p in clone.Blocks.OfType<Paragraph>().ToList()) // materialize: removing inlines changes the document
             foreach (var chip in p.Inlines.OfType<InlineUIContainer>().Where(c => c.Tag is FoldChipTag).ToList()) p.Inlines.Remove(chip);
         return (XamlWriter.Save(clone), PlainText(clone));
     }
