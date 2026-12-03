@@ -903,6 +903,306 @@ public static class SelfTest
             });
         }
 
+        // ===== 0.6.0: Trash, page history, templates, calendar, sync and sharing =====
+
+        await Check("trash: pages, sections and notebooks go to the Trash and come back", async () =>
+        {
+            var tBook = NoteStore.AddNotebook("Trash test", "#E5484D");
+            var tSection = NoteStore.AddSection(tBook, "Ideas", "#E5484D");
+            var tParent = NoteStore.AddNote(tSection, "Parent page", "unique-trash-words");
+            var tChild = NoteStore.AddNote(tSection, "Child page");
+            Expect(NoteStore.SetParent(tChild, tParent), "subpage");
+            NoteStore.DeleteNote(tParent);
+            Expect(!NoteStore.AllNotes.Any(x => x.Note == tParent), "page still listed after delete");
+            Expect(tChild.ParentId == null, "subpage not moved up");
+            var tItem = NoteStore.Trash.First(t => t.Note == tParent);
+            Expect(tItem.Kind == "page" && tItem.From == "Trash test › Ideas", $"trash item: {tItem.Kind} {tItem.From}");
+            Expect(NoteStore.SearchTrash("unique-trash-words").Contains(tItem), "Trash search by page text");
+            window.GoTo("trash", force: true);
+            await Idle();
+            var tView = window.CurrentPage as TrashView ?? throw new InvalidOperationException("Trash page not shown");
+            Expect(tView.Shown.Contains(tItem), "Trash page doesn't list the page");
+            await Shot(window, "notehawk-trash");
+            NoteStore.Restore(tItem);
+            Expect(tSection.Notes.Contains(tParent) && !NoteStore.Trash.Contains(tItem), "page not restored to its section");
+
+            NoteStore.DeleteSection(tBook, tSection);
+            Expect(!tBook.Sections.Contains(tSection), "section not removed");
+            NoteStore.DeleteNotebook(tBook);
+            Expect(!NoteStore.Notebooks.Contains(tBook), "notebook not removed");
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            Expect(NoteStore.Trash.Count(t => t.BookName == "Trash test") == 2, "Trash not saved");
+            // Restoring the section brings its notebook back first
+            var tSec = NoteStore.Trash.First(t => t.Kind == "section" && t.SectionName == "Ideas");
+            var tBack = NoteStore.Restore(tSec);
+            Expect(tBack.Name == "Trash test" && NoteStore.Notebooks.Contains(tBack), "notebook not restored with its section");
+            Expect(tBack.Sections.Any(x => x.Name == "Ideas" && x.Notes.Any(n => n.Title == "Parent page")), "section's pages not restored");
+            Expect(NoteStore.Trash.All(t => t.BookName != "Trash test"), "restored notebook still in the Trash");
+
+            // Old items are emptied automatically; delete forever; empty
+            NoteStore.DeleteNote(tBack.Sections.SelectMany(x => x.Notes).First(n => n.Title == "Child page"));
+            NoteStore.Trash[0].Deleted = DateTime.Now.AddDays(-45);
+            Expect(NoteStore.PurgeTrash() == 1, "old item not purged after 30 days");
+            NoteStore.DeleteNote(tBack.Sections.SelectMany(x => x.Notes).First());
+            NoteStore.DeleteForever(NoteStore.Trash[0]);
+            NoteStore.DeleteNotebook(tBack);
+            NoteStore.EmptyTrash();
+            Expect(NoteStore.Trash.Count == 0, "Trash not emptied");
+        });
+
+        await Check("page history: versions while editing, restore, undo the restore", async () =>
+        {
+            PageHistory.Gap = TimeSpan.Zero;
+            var (hBook, hSection) = NoteStore.DefaultSection();
+            var hNote = NoteStore.AddNote(hSection, "History v1", "first words");
+            NoteStore.UpdateContent(hNote, "History v2", new StarterContent.Doc().P("second words").Xaml, "second words");
+            NoteStore.UpdateContent(hNote, "History v3", new StarterContent.Doc().P("third words").Xaml, "third words");
+            var versions = PageHistory.Versions(hNote.Id);
+            Expect(versions.Count >= 2, $"expected 2+ versions, got {versions.Count}");
+            Expect(versions.Any(v => v.Title == "History v1") && versions.Any(v => v.Title == "History v2"), "older versions missing");
+            window.OpenNote(hNote);
+            await Idle();
+            var dialog = new PageHistoryDialog(hNote);
+            Expect(dialog.Selected == null, "dialog starts on Now");
+            PageHistory.Restore(hNote, versions.First(v => v.Title == "History v1"));
+            Expect(hNote.Title == "History v1" && hNote.Text.Contains("first"), "version not restored");
+            Expect(PageHistory.Versions(hNote.Id).Any(v => v.Title == "History v3"), "the version before restoring wasn't kept");
+            NoteStore.DeleteNote(hNote);
+            NoteStore.DeleteForever(NoteStore.Trash.First(t => t.Note == hNote));
+            Expect(PageHistory.Versions(hNote.Id).Count == 0, "history not removed with the page");
+            PageHistory.Gap = TimeSpan.FromMinutes(10);
+            _ = hBook;
+        });
+
+        await Check("templates: built-ins, placeholders, new page, save as template, section default", async () =>
+        {
+            Expect(TemplateStore.BuiltIns.Count >= 10, "built-in templates missing");
+            Expect(TemplateStore.BuiltIns.Select(t => t.Id).Distinct().Count() == TemplateStore.BuiltIns.Count, "template ids repeat");
+            var day = new DateTime(2026, 12, 2);
+            Expect(TemplateStore.Fill("{weekday}, {date} {shortdate} {weekstart}", day) == "Wednesday, December 2, 2026 12/2/2026 Nov 29", "placeholders: " + TemplateStore.Fill("{weekday}, {date} {shortdate} {weekstart}", day));
+            foreach (var t in TemplateStore.BuiltIns)
+            {
+                var doc = NoteEditor.LoadDocument(TemplateStore.Fill(t.Xaml, day, escape: true));
+                Expect(doc.Blocks.Count > 0 && !NoteEditor.PlainText(doc).Contains("couldn't be read"), $"{t.Name} template doesn't load");
+            }
+            var tmBook = NoteStore.AddNotebook("Template test", "#3FA7D6");
+            var tmSection = tmBook.Sections[0];
+            var meeting = TemplateStore.NewPage(tmSection, TemplateStore.Meeting, day);
+            Expect(meeting.Title == "Meeting – December 2, 2026", "meeting title: " + meeting.Title);
+            Expect(meeting.Day == day && meeting.Tags.Contains("meetings") && meeting.Text.Contains("Action items") && !meeting.Xaml.Contains("{date}"), "meeting page not filled in");
+
+            var mine = NoteStore.AddNote(tmSection, "Standup – " + DateTime.Today.ToString("MMMM d, yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-US")), "Yesterday\nToday");
+            var saved = TemplateStore.SaveFromPage(mine, "My standup", "Mine", "Short daily notes");
+            Expect(saved.Title == "Standup – {date}" && NoteStore.MyTemplates.Contains(saved), "save as template: " + saved.Title);
+            NoteStore.SetDefaultTemplate(tmSection, saved.Id);
+            window.OpenSection(tmSection);
+            await Idle();
+            var fromDefault = Notes(window).NewPage();
+            Expect(fromDefault.Text.Contains("Yesterday") && fromDefault.Title.StartsWith("Standup – "), "section default template not used");
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            Expect(NoteStore.MyTemplates.Any(t => t.Name == "My standup"), "my template not saved");
+            Expect(NoteStore.Notebooks.First(b => b.Name == "Template test").Sections[0].DefaultTemplate == saved.Id, "section default not saved");
+            window.GoTo("templates", force: true);
+            await Idle();
+            Expect(window.CurrentPage is TemplatesView, "Templates page not shown");
+            await Shot(window, "notehawk-templates");
+            var copy = TemplateStore.Duplicate(TemplateStore.Journal);
+            Expect(!copy.BuiltIn && copy.Category == "Mine", "copy of a built-in");
+            TemplateStore.Delete(NoteStore.MyTemplates.First(t => t.Name == "My standup"));
+            TemplateStore.Delete(copy);
+            Expect(NoteStore.Notebooks.First(b => b.Name == "Template test").Sections[0].DefaultTemplate == null, "deleted template still a section default");
+        });
+
+        await Check("calendar: journal, meeting notes, reminders and TaskHawk due dates by day", async () =>
+        {
+            var journal = CalendarData.OpenJournal(DateTime.Today);
+            Expect(CalendarData.OpenJournal(DateTime.Today) == journal, "a second journal page for the same day");
+            Expect(NoteStore.Locate(journal)?.Section.Name == "Journal", "journal not in the Journal section");
+            Expect(CalendarData.On(DateTime.Today).Any(e => e.Note == journal && e.Kind == "day"), "journal not on the calendar");
+            var meetingDay = DateTime.Today.AddDays(3);
+            var meeting = CalendarData.NewMeeting(meetingDay);
+            Expect(CalendarData.On(meetingDay).Any(e => e.Note == meeting), "meeting notes not on their day");
+
+            Reminders.Set(meeting, DateTime.Now.AddMinutes(-1));
+            Expect(Reminders.DueNow().Contains(meeting), "reminder not due");
+            Expect(CalendarData.On(DateTime.Today).Any(e => e.Kind == "reminder" && e.Note == meeting), "reminder not on the calendar");
+            Reminders.Snooze(meeting, TimeSpan.FromMinutes(10));
+            Expect(!Reminders.DueNow().Contains(meeting) && meeting.Reminder > DateTime.Now, "snooze");
+            Reminders.Done(meeting);
+            Expect(meeting.ReminderDone && CalendarData.UpcomingReminders().All(r => r.Note != meeting), "reminder done");
+            Expect(Reminders.QuickTimes(DateTime.Now).Count >= 2, "quick reminder times");
+            _ = new ReminderDialog(meeting);
+
+            journal.TaskLinks.Add(new TaskLink { Text = "Call the plumber", Due = DateTime.Today.AddDays(1).ToString("yyyy-MM-dd"), DueTime = "14:30" });
+            var task = CalendarData.On(DateTime.Today.AddDays(1)).FirstOrDefault(e => e.Kind == "task");
+            Expect(task != null && task.Title == "Call the plumber" && task.TimeLabel == "2:30 PM", "TaskHawk due date not on the calendar");
+            journal.TaskLinks.Clear();
+
+            CalendarData.SetDay(meeting, DateTime.Today.AddDays(5));
+            Expect(CalendarData.On(DateTime.Today.AddDays(5)).Any(e => e.Note == meeting), "put on a day");
+            Reminders.Set(journal, DateTime.Today.AddHours(DateTime.Now.Hour + 2));
+            window.GoTo("calendar", force: true);
+            await Idle();
+            var cal = window.CurrentPage as CalendarView ?? throw new InvalidOperationException("Calendar not shown");
+            foreach (var m in new[] { "month", "week", "day" })
+            {
+                cal.SetMode(m);
+                await Idle();
+                await Shot(window, "notehawk-calendar-" + m);
+            }
+            cal.SetMode("month");
+            window.OpenCalendar(meetingDay);
+            await Idle();
+            Expect(((CalendarView)window.CurrentPage!).Day == meetingDay, "OpenCalendar day");
+            Reminders.Set(journal, null);
+        });
+
+        await Check("shared page and share dialog without a server", async () =>
+        {
+            window.GoTo("shared", force: true);
+            await Idle();
+            Expect(window.CurrentPage is SharedView, "Shared page not shown");
+            await Shot(window, "notehawk-shared-signed-out");
+            _ = new SyncSetupDialog(forSharing: true);
+        });
+
+        if (Environment.GetEnvironmentVariable("NOTEHAWK_TEST_SERVER") is { Length: > 0 } server)
+        {
+            string me = "adam" + Environment.ProcessId, friend = "sarah" + Environment.ProcessId;
+            const string password = "ci-password-123";
+            NoteHawk.Sync.SignedIn? friendSigned = null;
+            NoteHawk.Sync.SyncApiClient? friendApi = null;
+            byte[]? friendPrivate = null;
+            string? friendPublic = null;
+
+            await Check("sync: create an account and send every notebook, encrypted", async () =>
+            {
+                string? recovery = await SyncService.ConnectAsync(server, me, password, create: true, null);
+                Expect(recovery != null && NoteHawk.Sync.SyncCrypto.ParseRecoveryKey(recovery) != null, "no recovery key");
+                Expect(SyncService.IsConnected && SyncService.State == SyncState.Idle, $"state {SyncService.State}: {SyncService.LastError}");
+                using var other = new NoteHawk.Sync.SyncApiClient(server);
+                var signed = await NoteHawk.Sync.SyncAccount.LoginAsync(other, me, password, new NoteHawk.Sync.DeviceInfo("CI-OTHER", "Windows", "0.6.0"));
+                var all = await other.ChangesAsync(0);
+                var welcome = NoteStore.AllNotes.First(x => x.Note.Title == "Welcome to NoteHawk").Note;
+                var rec = all.Changes.FirstOrDefault(c => c.Collection == "notes" && c.Id == welcome.Id.ToString("N"));
+                Expect(rec?.Payload != null, "Welcome page not on the server");
+                Expect(!rec!.Payload!.Contains("Welcome"), "page sent unencrypted");
+                Expect(NoteHawk.Sync.SyncAccount.OpenRecord(signed.DataKey, "notes", rec.Id, rec.Payload).Contains("Welcome to NoteHawk"), "page can't be opened with the key");
+                Expect(all.Changes.Any(c => c.Collection == "notebooks") && all.Changes.Any(c => c.Collection == "sections"), "notebooks or sections missing");
+
+                // An edit here reaches the server; an edit "from another PC" reaches here
+                NoteStore.UpdateContent(welcome, "Welcome (synced)", welcome.Xaml, welcome.Text);
+                NoteStore.SaveNow();
+                await SyncService.SyncNowAsync();
+                var latest = await other.ChangesAsync(all.Latest);
+                Expect(latest.Changes.Any(c => c.Id == welcome.Id.ToString("N") && NoteHawk.Sync.SyncAccount.OpenRecord(signed.DataKey, "notes", c.Id, c.Payload!).Contains("Welcome (synced)")), "edit not sent");
+                var node = System.Text.Json.Nodes.JsonNode.Parse(NoteHawk.Sync.SyncAccount.OpenRecord(signed.DataKey, "notes", rec.Id, latest.Changes.Last(c => c.Id == rec.Id).Payload!))!;
+                node["Title"] = "Edited on another PC";
+                await other.PushAsync(new NoteHawk.Sync.PushRequest([new NoteHawk.Sync.PushChange("notes", rec.Id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 5000, false,
+                    NoteHawk.Sync.SyncAccount.SealRecord(signed.DataKey, "notes", rec.Id, node.ToJsonString()))]));
+                await SyncService.SyncNowAsync();
+                Expect(welcome.Title == "Edited on another PC", "edit from another PC not applied: " + welcome.Title);
+
+                // Pictures go up encrypted
+                var picture = ImageStore.SaveFile(png);
+                var picPage = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Picture page");
+                picPage.Xaml = $"<FlowDocument xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><BlockUIContainer><Image Tag=\"{picture}\" Width=\"120\" /></BlockUIContainer></FlowDocument>";
+                NoteStore.SaveNow();
+                await SyncService.SyncNowAsync();
+                Expect(await other.FileExistsAsync("images/" + picture), "picture not uploaded");
+            });
+
+            await Check("sharing: share a notebook, the other person accepts, edits come back", async () =>
+            {
+                friendApi = new NoteHawk.Sync.SyncApiClient(server);
+                (friendSigned, _) = await NoteHawk.Sync.SyncAccount.RegisterAsync(friendApi, friend, password, null, new NoteHawk.Sync.DeviceInfo("SARAH-PC", "Windows", "0.6.0"), 100_000);
+                (friendPublic, friendPrivate) = NoteHawk.Sync.SyncSharing.NewKeyPair();
+                await friendApi.SetKeyAsync(new NoteHawk.Sync.UserKeyRequest(friendPublic, NoteHawk.Sync.SyncSharing.SealPrivateKey(friendSigned.DataKey, friendPrivate)));
+
+                var personal = NoteStore.Notebooks.First(b => b.Name == "Personal");
+                await SyncService.ShareAsync(personal, [(friend, NoteHawk.Sync.Roles.Edit)]);
+                Expect(personal.IsShared && personal.Role == "owner" && SyncService.SpaceOf(personal) != null, $"not shared: {SyncService.LastError}");
+                Expect(SyncService.SpaceOf(personal)!.Members.Any(m => m.Username == friend && !m.Accepted), "invitation not listed");
+
+                var invite = (await friendApi.SpacesAsync()).Spaces.Single();
+                var owner = await friendApi.UserKeyAsync(invite.WrappedBy);
+                var key = NoteHawk.Sync.SyncSharing.UnwrapFromOwner(invite.WrappedKey, invite.Id, friendPrivate, owner!.PublicKey, friend);
+                Expect(NoteHawk.Sync.SyncSharing.OpenName(key, invite.Id, invite.Name) == "Personal", "notebook name");
+                await friendApi.AcceptSpaceAsync(invite.Id, new NoteHawk.Sync.AcceptSpaceRequest(NoteHawk.Sync.SyncSharing.WrapForSelf(friendSigned.DataKey, key, invite.Id)));
+                var pages = await friendApi.SpaceChangesAsync(invite.Id, 0);
+                var stuffing = personal.Sections.SelectMany(x => x.Notes).First(n => n.Title == "Grandma's stuffing");
+                Expect(pages.Changes.Any(c => c.Id == stuffing.Id.ToString("N") && NoteHawk.Sync.SyncAccount.OpenRecord(key, "notes", c.Id, c.Payload!).Contains("Grandma")), "shared pages not in the space");
+
+                // The friend adds a page; it shows up here
+                var recipes = personal.Sections.First(x => x.Name == "Recipes");
+                var newPage = new Note { Title = "Pie from Sarah", Text = "Apple pie" };
+                var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(newPage))!;
+                json["SectionId"] = recipes.Id.ToString();
+                string pid = newPage.Id.ToString("N");
+                await friendApi.SpacePushAsync(invite.Id, new NoteHawk.Sync.PushRequest([new NoteHawk.Sync.PushChange("notes", pid, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, NoteHawk.Sync.SyncAccount.SealRecord(key, "notes", pid, json.ToJsonString()))]));
+                await SyncService.SyncNowAsync();
+                Expect(recipes.Notes.Any(n => n.Title == "Pie from Sarah"), "the friend's page didn't arrive");
+                // ...and the notebook isn't in this account's own records any more
+                using var other = new NoteHawk.Sync.SyncApiClient(server);
+                var signed = await NoteHawk.Sync.SyncAccount.LoginAsync(other, me, password, new NoteHawk.Sync.DeviceInfo("CI-OTHER", "Windows", "0.6.0"));
+                var own = (await other.ChangesAsync(0)).Changes;
+                Expect(own.Where(c => c.Collection == "notebooks" && c.Id == personal.Id.ToString("N")).All(c => c.Deleted), "shared notebook still in the account's own records");
+                _ = signed;
+            });
+
+            await Check("sharing: accept an invitation to a view-only notebook, then leave it", async () =>
+            {
+                string spaceId = Guid.NewGuid().ToString("N");
+                var key = NoteHawk.Sync.SyncSharing.NewSpaceKey();
+                await friendApi!.CreateSpaceAsync(new NoteHawk.Sync.CreateSpaceRequest(spaceId, NoteHawk.Sync.SyncSharing.SealName(key, spaceId, "Sarah's trip"), NoteHawk.Sync.SyncSharing.WrapForSelf(friendSigned!.DataKey, key, spaceId)));
+                var mine = await friendApi.UserKeyAsync(me);
+                await friendApi.AddMemberAsync(spaceId, new NoteHawk.Sync.AddMemberRequest(me, NoteHawk.Sync.Roles.View, NoteHawk.Sync.SyncSharing.WrapForMember(key, spaceId, friendPrivate!, mine!.PublicKey, me)));
+                var bookId = Guid.ParseExact(spaceId, "N");
+                var secId = Guid.NewGuid();
+                var pageId = Guid.NewGuid();
+                var bookJson = System.Text.Json.JsonSerializer.Serialize(new { Id = bookId, Name = "Sarah's trip", Color = "#2BB673", Created = DateTime.Now, Groups = new string[0] });
+                var secJson = System.Text.Json.JsonSerializer.Serialize(new { Id = secId, Name = "Plans", Color = "#2BB673", Group = "", BookId = bookId, Order = 0 });
+                var pageJson = System.Text.Json.JsonSerializer.Serialize(new { Id = pageId, Title = "Packing list", Text = "Sunscreen", Xaml = "", SectionId = secId });
+                long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                NoteHawk.Sync.PushChange Rec(string col, Guid id, string j) => new(col, id.ToString("N"), ms, false, NoteHawk.Sync.SyncAccount.SealRecord(key, col, id.ToString("N"), j));
+                await friendApi.SpacePushAsync(spaceId, new NoteHawk.Sync.PushRequest([Rec("notebook", bookId, bookJson), Rec("sections", secId, secJson), Rec("notes", pageId, pageJson)]));
+
+                await SyncService.RefreshSpacesAsync();
+                var inv = SyncService.Invitations.SingleOrDefault(s => s.Id == spaceId);
+                Expect(inv != null && inv.Name == "Sarah's trip" && inv.Owner == friend, "invitation not seen");
+                window.GoTo("shared", force: true);
+                await Idle();
+                await Shot(window, "notehawk-shared-invitation");
+                var trip = await SyncService.AcceptAsync(inv!);
+                Expect(trip.IsShared && trip.ReadOnly && trip.SharedBy == friend, "accepted notebook isn't view-only from the friend");
+                Expect(trip.Sections.Any(x => x.Name == "Plans" && x.Notes.Any(n => n.Title == "Packing list")), "shared pages didn't arrive");
+                window.OpenNotebook(trip);
+                await Idle();
+                Expect(Notes(window).Editor.ReadOnly && Notes(window).Editor.Body.IsReadOnly, "view-only notebook can be edited");
+                await Shot(window, "notehawk-view-only");
+                window.GoTo("shared", force: true);
+                await Idle();
+                await Shot(window, "notehawk-shared");
+                _ = new ShareDialog(NoteStore.Notebooks.First(b => b.Name == "Personal"));
+                await SyncService.LeaveAsync(trip);
+                Expect(!NoteStore.Notebooks.Contains(trip), "left notebook still here");
+            });
+
+            await Check("sharing: stop sharing, sign out", async () =>
+            {
+                var personal = NoteStore.Notebooks.First(b => b.Name == "Personal");
+                await SyncService.StopSharingAsync(personal);
+                Expect(!personal.IsShared, "still shared");
+                Expect((await friendApi!.SpacesAsync()).Spaces.All(s => s.Owner != me), "the friend still sees the notebook");
+                await SyncService.SignOutAsync();
+                Expect(!SyncService.IsConnected, "still signed in");
+                window.GoTo("settings", force: true);
+                await Idle();
+            });
+        }
+
         await Check("toast", async () => { Toaster.Soon("Self-test"); await Idle(); });
 
         Lines.Add(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");

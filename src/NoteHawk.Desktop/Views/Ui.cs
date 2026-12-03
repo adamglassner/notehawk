@@ -166,4 +166,72 @@ public static class Ui
         System.Windows.Automation.AutomationProperties.SetName(grid, "Search");
         return grid;
     }
+
+    /// <summary>Page title + description on the left, buttons on the right.</summary>
+    public static DockPanel PageHeader(string title, string subtitle, params UIElement[] right)
+    {
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
+        foreach (var r in Enumerable.Reverse(right))
+        {
+            if (r is FrameworkElement fe) { fe.VerticalAlignment = VerticalAlignment.Center; fe.Margin = new Thickness(10, 0, 0, 0); }
+            DockPanel.SetDock(r, Dock.Right);
+            header.Children.Add(r);
+        }
+        var titles = new StackPanel();
+        titles.Children.Add(new TextBlock { Text = title, Style = S("PageTitle") });
+        if (subtitle.Length > 0)
+            titles.Children.Add(new TextBlock { Text = subtitle, Style = S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+        header.Children.Add(titles);
+        return header;
+    }
+
+    /// <summary>A button with an icon and a label.</summary>
+    public static Button Btn(string glyph, string label, Action click, string style = "GhostButton", string? tooltip = null)
+    {
+        var b = new Button { Style = S(style), ToolTip = tooltip };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Icon(glyph, 14).Also(i => { if (label.Length > 0) i.Margin = new Thickness(0, 0, 8, 0); }));
+        if (label.Length > 0) row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        b.Content = row;
+        System.Windows.Automation.AutomationProperties.SetName(b, label.Length > 0 ? label : tooltip ?? "");
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    /// <summary>A small square icon-only button.</summary>
+    public static Button IconButton(string glyph, string tooltip, Action click, string? brushKey = null)
+    {
+        var b = new Button { Style = S("BaseButton"), Padding = new Thickness(6), MinHeight = 30, MinWidth = 30, ToolTip = tooltip, Content = Icon(glyph, 14, brushKey) };
+        b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
+        System.Windows.Automation.AutomationProperties.SetName(b, tooltip);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    /// <summary>The centered "nothing here yet" card.</summary>
+    public static Border EmptyState(string glyph, string title, string text)
+    {
+        var empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 460 };
+        empty.Children.Add(Icon(glyph, 26, "Brush.Accent").Also(i => i.HorizontalAlignment = HorizontalAlignment.Center));
+        empty.Children.Add(Text(title, size: 15, weight: FontWeights.SemiBold).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 8, 0, 2); }));
+        empty.Children.Add(Wrap(text, muted: true).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; }));
+        return Card(empty, new Thickness(28, 30, 28, 30));
+    }
+
+    /// <summary>A text box with a grey hint and an optional icon inside (search boxes, filters).</summary>
+    public static Grid HintBox(TextBox box, string hint, string? glyph = Ic.Search)
+    {
+        var host = new Grid();
+        if (glyph != null) box.Padding = new Thickness(36, box.Padding.Top, box.Padding.Right, box.Padding.Bottom);
+        host.Children.Add(box);
+        if (glyph != null) host.Children.Add(Icon(glyph, 14, "Brush.TextMuted").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new Thickness(13, 0, 0, 0); i.IsHitTestVisible = false; }));
+        var h = Text(hint, muted: true).Also(t => { t.IsHitTestVisible = false; t.Margin = new Thickness(glyph != null ? 38 : 12, 0, 0, 0); });
+        host.Children.Add(h);
+        box.TextChanged += (_, _) => h.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetName(box, hint);
+        return host;
+    }
+
+    /// <summary>"3 pages" / "1 page".</summary>
+    public static string Count(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
 }

@@ -147,7 +147,7 @@ public sealed partial class NoteEditor : DockPanel
         Body.PreviewTextInput += (_, e) => { if (e.Text == "]") Dispatcher.BeginInvoke(ConvertWikiLink, DispatcherPriority.Input); };
         Body.TextChanged += (_, _) => { if (!_loading) RefreshOutlineSoon(); };
 
-        _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _saved.Text = "Saved on this PC"; };
+        _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _saved.Text = SavedText; };
         SetUpTaskHawk();
         Show(null);
     }
@@ -180,7 +180,7 @@ public sealed partial class NoteEditor : DockPanel
             RefreshOutline();
             Body.CaretPosition = Body.Document.ContentEnd;
             UpdateMeta();
-            _saved.Text = "Saved on this PC";
+            _saved.Text = SavedText;
             Body.ScrollToHome();
         }
         finally { _loading = false; RefreshTaskHawk(); }
@@ -299,7 +299,7 @@ public sealed partial class NoteEditor : DockPanel
         var addTag = new Button { Style = Ui.S("LinkButton"), Content = "+ Tag", Margin = new Thickness(0, -4, 0, 2), ToolTip = "Add a tag (use / to nest, like Projects/NoteHawk)" };
         addTag.Click += (_, _) => ShowTagPopup(addTag);
         System.Windows.Automation.AutomationProperties.SetName(addTag, "Add tag");
-        _chips.Children.Add(addTag);
+        if (!_readOnly) _chips.Children.Add(addTag);
         UpdateBacklinks();
         int tasks = NoteFormat.Tasks(Note.Text).Count(), open = NoteFormat.Tasks(Note.Text).Count(t => !t.Done);
         _status.Text = $"Edited {NoteFormat.Friendly(Note.Edited)}  ·  {Note.WordCount} words" + (tasks > 0 ? $"  ·  {open} of {tasks} tasks open" : "");
@@ -424,7 +424,24 @@ public sealed partial class NoteEditor : DockPanel
 
     private void IsEnabledToolbar(bool on)
     {
-        foreach (var b in _tools) b.IsEnabled = on;
+        foreach (var b in _tools) b.IsEnabled = on && !_readOnly;
+    }
+
+    private bool _readOnly;
+
+    private static string SavedText => SyncService.IsConnected ? "Saved · " + SyncService.StatusText : "Saved on this PC";
+
+    /// <summary>View-only shared notebooks: the page can be read and copied but not changed.</summary>
+    public bool ReadOnly
+    {
+        get => _readOnly;
+        set
+        {
+            _readOnly = value;
+            Body.IsReadOnly = value;
+            TitleBox.IsReadOnly = value;
+            IsEnabledToolbar(Note != null);
+        }
     }
 
     private Button Cmd(string glyph, string tip, Action run)

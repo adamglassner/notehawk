@@ -29,6 +29,8 @@ public abstract class DialogShell : Window
     private readonly Border _badgeTint = new() { CornerRadius = new CornerRadius(12) };
     private readonly Border _card = new() { CornerRadius = new CornerRadius(Radius), BorderThickness = new Thickness(1) };
     private Button? _cancel;
+    private Button? _save;
+    private string _saveText = "";
 
     /// <summary>True when the dialog closed because the person confirmed Delete.</summary>
     public bool DeleteRequested { get; private set; }
@@ -130,6 +132,8 @@ public abstract class DialogShell : Window
         var cancel = new Button { Content = "Cancel", IsCancel = true, Style = (Style)FindResource("GhostButton"), Margin = new Thickness(0, 0, 10, 0), MinWidth = 96 };
         _cancel = cancel;
         var save = new Button { Content = saveText, IsDefault = true, Style = (Style)FindResource("PrimaryButton"), MinWidth = 110 };
+        _save = save;
+        _saveText = saveText;
         save.Click += (_, _) => Save();
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
@@ -205,16 +209,51 @@ public abstract class DialogShell : Window
     /// <summary>Check the input and copy it out. Return an error message, or null when it's OK to close.</summary>
     protected abstract string? TrySave();
 
-    private void Save()
+    /// <summary>For dialogs that talk to a server: runs after <see cref="TrySave"/> passes, with the buttons disabled.
+    /// Return an error message, or null to close.</summary>
+    protected virtual Task<string?>? SaveAsync() => null;
+
+    private bool _busy;
+
+    private async void Save()
     {
+        if (_busy) return;
         string? error = TrySave();
+        if (error == null && SaveAsync() is Task<string?> work)
+        {
+            SetBusy(true);
+            try { error = await work; }
+            catch (Exception ex) { error = ex.Message; }
+            finally { SetBusy(false); }
+        }
         if (error != null)
         {
-            _error.Text = error;
-            _errorBar.Visibility = Visibility.Visible;
+            ShowError(error);
             return;
         }
-        DialogResult = true;
+        if (IsVisible) DialogResult = true;
+    }
+
+    /// <summary>Shows (or with null, hides) the red message at the top of the dialog.</summary>
+    protected void ShowError(string? error)
+    {
+        _error.Text = error ?? "";
+        _errorBar.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    protected void SetBusy(bool busy)
+    {
+        _busy = busy;
+        if (_save != null) { _save.IsEnabled = !busy; _save.Content = busy ? "Working…" : _saveText; }
+        if (_cancel != null) _cancel.IsEnabled = !busy;
+        Cursor = busy ? Cursors.Wait : null;
+    }
+
+    /// <summary>Changes the main button's text (dialogs with steps).</summary>
+    protected void SetSaveText(string text)
+    {
+        _saveText = text;
+        if (_save != null && !_busy) _save.Content = text;
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)

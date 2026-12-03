@@ -1,0 +1,17 @@
+{
+  "password": "correct horse battery staple ✓",
+  "kdfSalt": "AAECAwQFBgcICQoLDA0ODw==",
+  "iterations": 1000,
+  "authSecret": "orGPHwfislCfwUXNnxHgBhByfcbEoMLw/gzIuxaVfrc=",
+  "kek": "nedt13IIU9ZNTIrTVc4PcsvWq8vXezqwq/uLRqIjQdk=",
+  "dataKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=",
+  "wrapNonce": "yMnKy8zNzs/Q0dLT",
+  "wrappedKey": "v1.yMnKy8zNzs/Q0dLT9PhqcwlGjrXWyJu+HTBD0JTNM5Ugh/6siu9Uk0tNLg6s4absIvh+nbt0jekPtq+8",
+  "record": "{\"Id\":\"abc\",\"Title\":\"Book dentist appointment\",\"Important\":true}",
+  "recordNonce": "AQIDBAUGBwgJCgsM",
+  "recordPayload": "v1.AQIDBAUGBwgJCgsMW0/OKopUfMMBlXTOZP2wdV0D5fI3GUyRdZAdSShHXtGoewwbORkiZAJmh4VJzLKpdBRhBcbAg45aL3d4k38qaocUXeav7XjrvnmdqrZCgXM=",
+  "recoveryKeyBytes": "MjM0NTY3ODk6Ozw9Pj9AQUJDREU=",
+  "recoveryKeyText": "GIZT-INJW-G44D-SOR3-HQ6T-4P2A-IFBE-GRCF",
+  "recoveryAuth": "Hd+c7BwKLGgfQDFangn86qkoTt3Akd4E0cLg04R2sT4=",
+  "recoveryKek": "GcGbNMTfzt6shafuo22SoNuKfYoHrhhoOv2ygRFGhD8="
+}

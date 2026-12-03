@@ -117,6 +117,39 @@ public static class ImageStore
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex NamePattern =
+        new(@"[0-9a-f]{24}\.(?:png|jpg|gif|bmp|tif|tiff|webp)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Picture file names mentioned in some saved page XAML.</summary>
+    public static IEnumerable<string> NamesIn(string? xaml) =>
+        string.IsNullOrEmpty(xaml) ? [] : NamePattern.Matches(xaml).Select(m => m.Value);
+
+    /// <summary>Deletes pictures no page, Trash item, template or page history uses any more. Pictures newer than
+    /// <paramref name="minAge"/> stay (they may be in a page that hasn't been saved yet).</summary>
+    public static int CleanUnused(TimeSpan? minAge = null)
+    {
+        try
+        {
+            if (!Directory.Exists(Folder)) return 0;
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in NoteStore.AllNotes) used.UnionWith(NamesIn(x.Note.Xaml));
+            foreach (var n in NoteStore.Trash.SelectMany(t => t.Pages)) used.UnionWith(NamesIn(n.Xaml));
+            foreach (var t in NoteStore.MyTemplates) used.UnionWith(NamesIn(t.Xaml));
+            used.UnionWith(PageHistory.AllImageNames());
+            var age = minAge ?? TimeSpan.FromMinutes(10);
+            int removed = 0;
+            foreach (var file in Directory.GetFiles(Folder))
+            {
+                string name = Path.GetFileName(file);
+                if (used.Contains(name) || !NamePattern.IsMatch(name)) continue;
+                if (DateTime.Now - File.GetLastWriteTime(file) < age) continue;
+                try { File.Delete(file); Cache.Remove(name); removed++; } catch (IOException) { }
+            }
+            return removed;
+        }
+        catch { return 0; }
+    }
+
     /// <summary>Fills in each picture's Source from its Tag (after loading or pasting).</summary>
     public static void Rehydrate(FlowDocument doc)
     {

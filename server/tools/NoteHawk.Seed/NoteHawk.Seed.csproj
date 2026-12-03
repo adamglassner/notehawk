@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fills a server with demo accounts and data through the real API (for screenshots and trying things out).
+       Usage: dotnet run (project server/tools/NoteHawk.Seed) with arguments: url admin-name admin-password -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\NoteHawk.Sync\NoteHawk.Sync.csproj" />
+  </ItemGroup>
+</Project>
