@@ -234,6 +234,18 @@ public partial class MainWindow : Window
         });
     }
 
+    /// <summary>"Moved 4 pages to the Trash · Undo" (one Undo puts them all back).</summary>
+    public static void UndoDeleteMany(IReadOnlyList<TrashItem> items)
+    {
+        if (items.Count == 0) return;
+        if (items.Count == 1) { UndoDelete(items[0].Note?.DisplayTitle ?? "page", items[0]); return; }
+        Toaster.Show($"Moved {items.Count} pages to the Trash", "Undo", () =>
+        {
+            NoteStore.RestoreAll(items);
+            Toaster.Show($"Restored {items.Count} pages");
+        });
+    }
+
     public object? CurrentPage => PageHost.Content is ScrollViewer { Content: ContentControl { Content: var inner } } ? inner : PageHost.Content;
 
     private void SetPage(FrameworkElement page)

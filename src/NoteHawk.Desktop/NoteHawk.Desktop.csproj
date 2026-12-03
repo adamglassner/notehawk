@@ -14,7 +14,7 @@
     <Authors>Bytehawk Studio</Authors>
     <Description>NoteHawk: notebooks, sections and pages for everything you want to remember.</Description>
     <!-- Releasing: change this and push to main. CI builds, tests and publishes GitHub Release v<Version>. -->
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Copyright>© 2026 Bytehawk Studio</Copyright>
     <!-- Lets the project at least restore/compile on non-Windows machines; the app itself is Windows-only. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

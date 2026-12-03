@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (2026-12-03)
+
+Select several pages at once.
+
+- **Select pages:** Ctrl+click pages in the list to pick several, Shift+click to pick a run of them, or Ctrl+A for all. You can also click the **Select** button above the list (or right-click a page › **Select pages…**) and tick pages with plain clicks.
+- With pages picked, the bar above the list shows how many and lets you **move them all to the Trash** (or press Delete), **pin**, **star** or **export** them to Word or PDF. Right-click any picked page for the same menu. Esc stops selecting.
+- **One Undo** in the message brings every deleted page back, subpages included.
+
 ## 0.6.0 (2026-12-02)
 
 Calendar, templates, the Trash, page history, and sync and sharing through NoteHawk Server.

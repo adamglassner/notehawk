@@ -574,6 +574,50 @@ public static class SelfTest
             Expect(reloaded.ParentId == parent.Id, "subpages not saved");
         });
 
+        await Check("select several pages: Ctrl+click, Shift+click, Ctrl+A, delete together, one Undo", async () =>
+        {
+            var work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var section = NoteStore.AddSection(work, "Pick test", "#7C5CFF");
+            var p1 = NoteStore.AddNote(section, "Pick A");
+            var p2 = NoteStore.AddNote(section, "Pick B");
+            var p3 = NoteStore.AddNote(section, "Pick C");
+            var p4 = NoteStore.AddNote(section, "Pick D");
+            var keep = NoteStore.AddNote(section, "Pick E (keep)");
+            Expect(NoteStore.SetParent(p3, p2), "subpage");
+            window.OpenNote(p1);
+            await Idle();
+            var view = Notes(window);
+            view.SetSort("title");
+            await Idle();
+            view.StartPicking(p1);
+            view.TogglePick(p4);
+            Expect(view.Picked.SequenceEqual(new[] { p1, p4 }), "toggle picks");
+            view.TogglePick(p4);
+            view.ClearPicks();
+            view.StartPicking(p1);
+            view.PickRange(p3);
+            Expect(view.Picked.SequenceEqual(new[] { p1, p2, p3 }), $"range picks: {string.Join(", ", view.Picked.Select(n => n.Title))}");
+            view.PickAll();
+            Expect(view.Picked.Count == 5, "select all");
+            view.TogglePick(keep);
+            view.TogglePick(p4);
+            await Idle();
+            await Shot(window, "notehawk-select-pages");
+            Expect(view.Picked.Count == 3, "picked three");
+            int before = NoteStore.Trash.Count;
+            view.DeletePicked();
+            await Idle();
+            Expect(section.Notes.Count == 2 && section.Notes.Contains(keep) && section.Notes.Contains(p4), "deleted the picked pages only");
+            Expect(NoteStore.Trash.Count == before + 3, "three pages in the Trash");
+            Expect(!view.Picking, "selection cleared after deleting");
+            NoteStore.RestoreAll(NoteStore.Trash.Where(t => t.Note == p1 || t.Note == p2 || t.Note == p3).Reverse().ToList());
+            Expect(section.Notes.Count == 5 && p3.ParentId == p2.Id, "one Undo brought them all back with their subpage");
+            view.StartPicking(null);
+            view.ClearPicks();
+            Expect(!view.Picking, "stop selecting");
+            NoteStore.DeleteSection(work, section);
+        });
+
         await Check("favorites", async () =>
         {
             var work = NoteStore.Notebooks.First(b => b.Name == "Work");

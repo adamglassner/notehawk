@@ -274,21 +274,35 @@ public static class NoteStore
     }
 
     /// <summary>Moves a page to the Trash. Its subpages move up a level rather than going with it.</summary>
-    public static void DeleteNote(Note note)
+    public static void DeleteNote(Note note) => DeleteNotes([note]);
+
+    /// <summary>Moves several pages to the Trash at once (one save). Subpages that aren't being deleted move up a
+    /// level. Returns the Trash entries, newest first, for Undo.</summary>
+    public static List<TrashItem> DeleteNotes(IReadOnlyList<Note> notes)
     {
-        Deleting?.Invoke([note]);
-        if (Locate(note) is { } where)
+        var items = new List<TrashItem>();
+        var found = notes.Distinct().Where(n => Locate(n) != null).ToList();
+        if (found.Count == 0) return items;
+        Deleting?.Invoke(found);
+        foreach (var note in found)
         {
-            foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id)) child.ParentId = note.ParentId;
+            if (Locate(note) is not { } where) continue;
+            // Subpages that stay behind move up a level; ones being deleted too keep their parent, so Undo rebuilds the tree.
+            Guid? up = note.ParentId;
+            while (up is Guid u && found.FirstOrDefault(f => f.Id == u) is { } gone) up = gone.ParentId;
+            foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id && !found.Contains(n))) child.ParentId = up;
             where.Section.Notes.Remove(note);
             PageHistory.Snapshot(note, force: true);
-            Trash.Insert(0, new TrashItem
+            var item = new TrashItem
             {
                 Kind = "page", Note = note, BookId = where.Book.Id, BookName = where.Book.Name, BookColor = where.Book.Color,
                 SectionId = where.Section.Id, SectionName = where.Section.Name, SectionGroup = where.Section.Group,
-            });
+            };
+            Trash.Insert(0, item);
+            items.Add(item);
         }
         Commit();
+        return items;
     }
 
     // ----- Trash -----
@@ -296,6 +310,21 @@ public static class NoteStore
     /// <summary>Puts something back where it was. Returns the notebook it went back into (the original one, or a new
     /// one when the original is gone).</summary>
     public static Notebook Restore(TrashItem item)
+    {
+        var book = RestoreCore(item);
+        Commit();
+        return book;
+    }
+
+    /// <summary>Puts several things back at once (one save), in the order they were deleted so parents come back
+    /// before their subpages.</summary>
+    public static void RestoreAll(IEnumerable<TrashItem> items)
+    {
+        foreach (var item in items.Where(Trash.Contains).ToList()) RestoreCore(item);
+        Commit();
+    }
+
+    private static Notebook RestoreCore(TrashItem item)
     {
         Trash.Remove(item);
         Notebook book;
@@ -330,7 +359,6 @@ public static class NoteStore
                 home.Notes.Add(note);
                 break;
         }
-        Commit();
         return book;
     }
 
