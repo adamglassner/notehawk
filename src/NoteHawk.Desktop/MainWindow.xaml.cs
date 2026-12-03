@@ -30,6 +30,10 @@ public partial class MainWindow : Window
         NoteStore.Changed += (_, _) => BuildNotebookList();
 
         App.ThemeChanged += OnThemeChanged;
+        SyncService.StatusChanged += UpdateSyncCard;
+        NoteStore.Changed += (_, _) => UpdateSyncCard();
+        SyncService.Load();
+        UpdateSyncCard();
 
         // Drop Evernote, Word or web-page files anywhere on the window to import them.
         AllowDrop = true;
@@ -481,6 +485,30 @@ public partial class MainWindow : Window
         if (PageHost.Content is NotesView notes) notes.Editor.Flush();
     }
     private void NewNotebook_Click(object sender, RoutedEventArgs e) => NewNotebook();
+
+    private void SyncCard_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (SyncService.Invitations.Any()) GoTo("shared", force: true);
+        else if (SyncService.IsConnected) _ = SyncService.SyncNowAsync();
+        else GoTo("settings", force: true);
+    }
+
+    /// <summary>The card at the bottom of the sidebar: saved on this PC, or the sync status and invitations.</summary>
+    private void UpdateSyncCard()
+    {
+        if (!SyncService.IsConnected)
+        {
+            SyncTitle.Text = SyncService.State == SyncState.SignedOut ? "Signed out of sync" : "On this PC";
+            SyncDetail.Text = SyncService.State == SyncState.SignedOut ? "Click to sign in again." : "Notes save automatically. Click to set up sync & sharing.";
+            return;
+        }
+        int invites = SyncService.Invitations.Count();
+        SyncTitle.Text = SyncService.State switch { SyncState.Syncing => "Syncing…", SyncState.Idle => "Synced", _ => SyncService.StatusText };
+        SyncDetail.Text = invites > 0
+            ? $"{invites} shared notebook invitation{(invites == 1 ? "" : "s")} waiting. Click to see."
+            : $"{SyncService.Settings.Username} · {SyncService.StatusText.ToLowerInvariant().Replace("synced ", "")} · click to sync now";
+        SyncCardBorder.ToolTip = SyncService.LastError ?? $"Signed in to {SyncService.Settings.Server}";
+    }
     private void Search_Click(object sender, MouseButtonEventArgs e) => OpenSearch();
     private void Settings_Click(object sender, RoutedEventArgs e) => GoTo("settings");
     private void Theme_Click(object sender, RoutedEventArgs e) => App.SetThemePreference(App.IsDark ? AppTheme.Light : AppTheme.Dark);

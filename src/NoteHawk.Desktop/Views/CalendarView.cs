@@ -28,23 +28,26 @@ public sealed class CalendarView : UserControl
         Mode = App.Settings.CalendarView is "week" or "day" ? App.Settings.CalendarView : "month";
         var root = new StackPanel();
 
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 18) };
-        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(_views);
-        right.Children.Add(Ui.Btn(Ic.Journal, "Today's journal", () => Open(CalendarData.OpenJournal(DateTime.Today)), "PrimaryButton").Also(b => b.Margin = new Thickness(14, 0, 0, 0)));
-        DockPanel.SetDock(right, Dock.Right);
-        header.Children.Add(right);
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var journal = Ui.Btn(Ic.Journal, "Today's journal", () => Open(CalendarData.OpenJournal(DateTime.Today)), "PrimaryButton", "Open or start today's journal page (Ctrl+J)");
+        journal.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(journal, Dock.Right);
+        header.Children.Add(journal);
+        header.Children.Add(_title);
+        root.Children.Add(header);
+        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        DockPanel.SetDock(_views, Dock.Right);
+        bar.Children.Add(_views);
         var nav = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         nav.Children.Add(Ui.IconButton(Ic.ChevronLeft, "Back", () => Move(-1)));
         nav.Children.Add(Ui.IconButton(Ic.ChevronRight, "Forward", () => Move(1)).Also(b => b.Margin = new Thickness(2, 0, 10, 0)));
-        nav.Children.Add(Ui.Btn(Ic.Today, "Today", () => GoToDay(DateTime.Today)).Also(b => b.Margin = new Thickness(0, 0, 16, 0)));
-        nav.Children.Add(_title);
-        header.Children.Add(nav);
-        root.Children.Add(header);
+        nav.Children.Add(Ui.Btn(Ic.Today, "Today", () => GoToDay(DateTime.Today)));
+        bar.Children.Add(nav);
+        root.Children.Add(bar);
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(290) });
         grid.Children.Add(_main);
         grid.Children.Add(_side.At(1).Also(s => s.Margin = new Thickness(20, 0, 0, 0)));
         root.Children.Add(grid);
@@ -139,7 +142,7 @@ public sealed class CalendarView : UserControl
     private UIElement MonthCell(DateTime d, bool inMonth, List<CalendarEntry> items)
     {
         bool today = d == DateTime.Today, picked = d == Day;
-        var cell = new Border { BorderThickness = new Thickness(picked ? 2 : 1), CornerRadius = new CornerRadius(10), Margin = new Thickness(3), Padding = new Thickness(8, 6, 6, 6), Cursor = Cursors.Hand };
+        var cell = new Border { BorderThickness = new Thickness(picked ? 2 : 1), CornerRadius = new CornerRadius(10), Margin = new Thickness(2), Padding = new Thickness(6, 5, 4, 5), Cursor = Cursors.Hand, ClipToBounds = true };
         cell.SetResourceReference(Border.BorderBrushProperty, picked ? "Brush.Accent" : "Brush.Border");
         cell.SetResourceReference(Border.BackgroundProperty, today ? "Brush.AccentSoft" : "Brush.Surface");
         if (!inMonth) cell.Opacity = 0.5;
@@ -152,7 +155,7 @@ public sealed class CalendarView : UserControl
         int extra = Math.Max(0, visible.Count - 3);
         if (extra > 0 || made > 0)
         {
-            string text = (extra > 0 ? $"+{extra} more" : "") + (extra > 0 && made > 0 ? " · " : "") + (made > 0 ? Ui.Count(made, "new page") : "");
+            string text = (extra > 0 ? $"+{extra}" : "") + (extra > 0 && made > 0 ? " · " : "") + (made > 0 ? $"{made} new" : "");
             sp.Children.Add(Ui.Text(text, muted: true, size: 11).Also(t => t.Margin = new Thickness(2, 2, 0, 0)));
         }
         cell.Child = sp;

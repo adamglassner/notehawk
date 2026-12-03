@@ -299,7 +299,7 @@ public sealed partial class NoteEditor : DockPanel
         var addTag = new Button { Style = Ui.S("LinkButton"), Content = "+ Tag", Margin = new Thickness(0, -4, 0, 2), ToolTip = "Add a tag (use / to nest, like Projects/NoteHawk)" };
         addTag.Click += (_, _) => ShowTagPopup(addTag);
         System.Windows.Automation.AutomationProperties.SetName(addTag, "Add tag");
-        _chips.Children.Add(addTag);
+        if (!_readOnly) _chips.Children.Add(addTag);
         UpdateBacklinks();
         int tasks = NoteFormat.Tasks(Note.Text).Count(), open = NoteFormat.Tasks(Note.Text).Count(t => !t.Done);
         _status.Text = $"Edited {NoteFormat.Friendly(Note.Edited)}  ·  {Note.WordCount} words" + (tasks > 0 ? $"  ·  {open} of {tasks} tasks open" : "");

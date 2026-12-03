@@ -73,7 +73,7 @@ public sealed class TemplatesView : UserControl
         top.Children.Add(badge);
         if (!t.BuiltIn) top.Children.Add(Ui.Pill("MINE").Also(p => { DockPanel.SetDock(p, Dock.Right); p.VerticalAlignment = VerticalAlignment.Top; }));
         var names = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(Ui.Text(t.Name, size: 15, weight: FontWeights.SemiBold));
+        names.Children.Add(Ui.Wrap(t.Name, size: 15).Also(w => w.FontWeight = FontWeights.SemiBold));
         names.Children.Add(Ui.Text(t.Category == "Mine" ? "My template" : t.Category, muted: true, size: 12));
         top.Children.Add(names);
         sp.Children.Add(top);
@@ -109,7 +109,7 @@ public sealed class TemplatesView : UserControl
         var sp = new StackPanel();
         sp.Children.Add(Ui.Text(t.Name, size: 18, weight: FontWeights.SemiBold));
         sp.Children.Add(Ui.Wrap(t.Description, muted: true, size: 12.5).Also(w => w.Margin = new Thickness(0, 2, 0, 12)));
-        sp.Children.Add(PagePreview.Create(t.Xaml, 330, TemplateStore.Fill(t.Title, DateTime.Today)));
+        sp.Children.Add(PagePreview.Create(TemplateStore.Fill(t.Xaml, DateTime.Today, escape: true), 330, TemplateStore.Fill(t.Title, DateTime.Today)));
         if (t.Tags.Count > 0)
         {
             var tags = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -223,7 +223,7 @@ public sealed class TemplatePicker : DialogShell
             _list.Children.Add(new TextBlock { Text = (cat == "Mine" ? "My templates" : cat).ToUpperInvariant(), Style = Ui.S("SectionLabel"), Margin = new Thickness(8, 12, 0, 4) });
             foreach (var t in items) _list.Children.Add(Row(t));
         }
-        _preview.Content = Picked == null ? null : PagePreview.Create(Picked.Xaml, 440, TemplateStore.Fill(Picked.Title, DateTime.Today));
+        _preview.Content = Picked == null ? null : PagePreview.Create(TemplateStore.Fill(Picked.Xaml, DateTime.Today, escape: true), 440, TemplateStore.Fill(Picked.Title, DateTime.Today));
     }
 
     private UIElement Row(NoteTemplate t)

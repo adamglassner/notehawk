@@ -34,6 +34,8 @@ public sealed class NotesView : UserControl
     private readonly Button _share = new() { Style = Ui.S("PrimaryButton"), Margin = new Thickness(8, 0, 6, 0), Padding = new Thickness(14, 7, 14, 7) };
     private readonly Button _notebookButton = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(8, 6, 10, 6), Margin = new Thickness(0, 0, 14, 8), ToolTip = "Switch notebook" };
     private readonly Dictionary<Note, Border> _cards = [];
+    private readonly Button _newPage = new();
+    private readonly Border _viewOnly = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(14, 0, 14, 10), Visibility = Visibility.Collapsed };
 
     public NotesView(Notebook? book = null, Section? section = null, Note? note = null)
     {
@@ -427,7 +429,18 @@ public sealed class NotesView : UserControl
             menu.IsOpen = true;
         };
         System.Windows.Automation.AutomationProperties.SetName(add, "Add section");
-        _tabs.Children.Add(add);
+        if (Book?.ReadOnly != true) _tabs.Children.Add(add);
+        // View-only shared notebooks: no new pages; say why.
+        bool ro = Book?.ReadOnly == true;
+        _newPage.Visibility = ro ? Visibility.Collapsed : Visibility.Visible;
+        _viewOnly.Visibility = ro ? Visibility.Visible : Visibility.Collapsed;
+        if (ro)
+        {
+            var note = new DockPanel();
+            note.Children.Add(Ui.Icon(Ic.Eye, 14, "Brush.Accent").Also(i => { i.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(i, Dock.Left); }));
+            note.Children.Add(Ui.Wrap($"View only. {Book!.SharedBy} shared this notebook with you; you can read and copy its pages.", size: 12.5));
+            _viewOnly.Child = note;
+        }
     }
 
     /// <summary>"‹ Up" tab shown inside a section group, with the group's name.</summary>
@@ -540,12 +553,16 @@ public sealed class NotesView : UserControl
         DockPanel.SetDock(filterHost, Dock.Top);
         dock.Children.Add(filterHost);
 
-        var add = new Button { Style = Ui.S("GhostButton"), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(14, 0, 14, 10), ToolTip = "New page (Ctrl+N)" };
+        var add = _newPage;
+        add.Style = Ui.S("GhostButton"); add.HorizontalAlignment = HorizontalAlignment.Stretch; add.Margin = new Thickness(14, 0, 14, 10); add.ToolTip = "New page (Ctrl+N)";
         add.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Icon(Ic.NoteAdd, 15).Also(i => i.Margin = new Thickness(0, 0, 7, 0)), new TextBlock { Text = "New page" } } };
         add.Click += (_, _) => NewPage();
         System.Windows.Automation.AutomationProperties.SetName(add, "New page");
         DockPanel.SetDock(add, Dock.Top);
         dock.Children.Add(add);
+        _viewOnly.SetResourceReference(Border.BackgroundProperty, "Brush.AccentSoft");
+        DockPanel.SetDock(_viewOnly, Dock.Top);
+        dock.Children.Add(_viewOnly);
 
         dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = _list, Padding = new Thickness(10, 0, 10, 12) });
         pane.Child = dock;

@@ -48,7 +48,7 @@ public sealed class TrashView : UserControl
 
         var search = Ui.HintBox(_box, "Search the Trash");
         search.Margin = new Thickness(0, 0, 0, 12);
-        search.MaxWidth = 520;
+        search.Width = 420;
         search.HorizontalAlignment = HorizontalAlignment.Left;
         _box.TextChanged += (_, _) => { _debounce.Stop(); _debounce.Start(); };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
