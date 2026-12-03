@@ -548,6 +548,7 @@ public static class SyncService
     private static Dictionary<string, string> Snapshot(Scope scope)
     {
         var d = new Dictionary<string, string>();
+        SectionLocks.SealAll(); // protected sections travel as their encrypted Lock
         if (scope.Space is { } space)
         {
             if (NoteStore.Notebooks.FirstOrDefault(b => b.SpaceId == space.Id) is not { } book) return d;
@@ -571,6 +572,7 @@ public static class SyncService
         foreach (var s in book.Sections)
         {
             d["sections/" + s.Id.ToString("N")] = SectionJson(s, book);
+            if (s.Lock != null) continue; // its pages are inside the section's Lock, encrypted
             foreach (var n in s.Notes) d["notes/" + n.Id.ToString("N")] = NoteJson(n, s);
         }
     }
@@ -658,6 +660,8 @@ public static class SyncService
                 section.Group = dto.Group;
                 section.Favorite = dto.Favorite;
                 section.DefaultTemplate = dto.DefaultTemplate;
+                SectionLocks.ApplyRemote(section, dto.Lock);
+                if (MainWindow.Instance?.CurrentPage is Views.NotesView open && open.Section == section && open.Current != null && !section.Notes.Contains(open.Current)) open.Editor.Show(null);
                 book.Sections.Insert(Math.Clamp(order, 0, book.Sections.Count), section);
                 return true;
             }
@@ -666,6 +670,7 @@ public static class SyncService
                 var dto = JsonSerializer.Deserialize<Note>(json, Json);
                 if (dto == null || !Guid.TryParse((string?)node["SectionId"], out var sectionId)) return false;
                 var (book, section) = FindSection(scope, sectionId);
+                if (section?.Lock != null) return false; // a protected section's pages only come encrypted
                 if (section == null)
                 {
                     // Its section hasn't arrived yet: hold it in a placeholder (moved when the section comes).
@@ -759,44 +764,57 @@ public static class SyncService
 
     // ===== Pictures =====
 
+    /// <summary>Pictures ("images/…") and attachments ("attachments/…") the scope's pages use.</summary>
     private static IEnumerable<string> PicturesIn(Scope scope)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var b in BooksIn(scope))
-            foreach (var n in b.Sections.SelectMany(s => s.Notes)) names.UnionWith(ImageStore.NamesIn(n.Xaml));
+        var xamls = BooksIn(scope).SelectMany(b => b.Sections).SelectMany(s => s.Notes).Select(n => n.Xaml).ToList();
         if (scope.Space == null)
         {
-            foreach (var t in NoteStore.MyTemplates) names.UnionWith(ImageStore.NamesIn(t.Xaml));
-            foreach (var n in NoteStore.Trash.SelectMany(t => t.Pages)) names.UnionWith(ImageStore.NamesIn(n.Xaml));
+            xamls.AddRange(NoteStore.MyTemplates.Select(t => t.Xaml));
+            xamls.AddRange(NoteStore.Trash.SelectMany(t => t.Pages).Select(n => n.Xaml));
+        }
+        foreach (var s in BooksIn(scope).SelectMany(b => b.Sections).Where(s => s.Lock != null)) names.UnionWith(s.Lock!.Files);
+        if (scope.Space == null) names.UnionWith(SectionLocks.LockedFiles());
+        foreach (var x in xamls)
+        {
+            foreach (var n in ImageStore.NamesIn(x)) names.Add("images/" + n);
+            foreach (var n in Attachments.NamesIn(x)) names.Add("attachments/" + n);
         }
         return names;
     }
 
+    private static string LocalPath(string remote) =>
+        remote.StartsWith("attachments/") ? Attachments.PathOf(remote["attachments/".Length..]) : ImageStore.PathOf(remote["images/".Length..]);
+
     private static async Task UploadPicturesAsync(Scope scope)
     {
-        foreach (var name in PicturesIn(scope).Where(n => !scope.State.Uploaded.Contains(n)).ToList())
+        foreach (var remote in PicturesIn(scope).Where(n => !scope.State.Uploaded.Contains(n)).ToList())
         {
-            string path = ImageStore.PathOf(name);
+            string path = LocalPath(remote);
             if (!File.Exists(path)) continue;
-            string remote = "images/" + name;
-            await _api!.UploadFileAsync(remote, SyncCrypto.SealBytes(scope.Key, await File.ReadAllBytesAsync(path), SyncCrypto.FileAad(remote)), spaceId: scope.SpaceId);
-            scope.State.Uploaded.Add(name);
+            byte[] plain;
+            try { plain = File.ReadAllBytes(path); } catch { continue; }
+            if (plain.Length > Protocol.MaxFileBytes - 64) { scope.State.Uploaded.Add(remote); continue; } // too big for the server
+            try { await _api!.UploadFileAsync(remote, SyncCrypto.SealBytes(scope.Key, plain, SyncCrypto.FileAad(remote)), spaceId: scope.SpaceId); }
+            catch (SyncApiException e) when (e.Status == System.Net.HttpStatusCode.RequestEntityTooLarge) { /* an older server with a smaller limit */ }
+            scope.State.Uploaded.Add(remote);
         }
     }
 
     private static async Task DownloadPicturesAsync(Scope scope)
     {
-        foreach (var name in PicturesIn(scope).Where(n => !File.Exists(ImageStore.PathOf(n))).ToList())
+        foreach (var remote in PicturesIn(scope).Where(n => !File.Exists(LocalPath(n))).ToList())
         {
-            string remote = "images/" + name;
             var sealedBytes = await _api!.DownloadFileAsync(remote, spaceId: scope.SpaceId);
             if (sealedBytes == null) continue;
             try
             {
                 var bytes = SyncCrypto.OpenBytes(scope.Key, sealedBytes, SyncCrypto.FileAad(remote));
-                Directory.CreateDirectory(ImageStore.Folder);
-                await File.WriteAllBytesAsync(ImageStore.PathOf(name), bytes);
-                scope.State.Uploaded.Add(name);
+                string path = LocalPath(remote);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(path, bytes);
+                scope.State.Uploaded.Add(remote);
             }
             catch (CryptographicException) { }
         }

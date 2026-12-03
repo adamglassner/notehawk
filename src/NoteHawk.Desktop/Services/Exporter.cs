@@ -96,6 +96,9 @@ public static class Exporter
                         Blocks(item.Blocks, paras, kind, id, ref listId, list == ListKind.None ? 0 : level + 1);
                     break;
                 }
+                case Wpf.BlockUIContainer { Child: System.Windows.Controls.Border holder } when Attachments.Parse(holder.Tag as string) is { } file:
+                    paras.Add(new XPara { Runs = [new XRun { Text = $"📎 {file.Name} ({Attachments.Size(file.Size)})" }] });
+                    break;
                 case Wpf.BlockUIContainer { Child: System.Windows.Controls.Image img }:
                 {
                     var x = new XPara { Align = img.HorizontalAlignment switch { HorizontalAlignment.Left => TextAlignment.Left, HorizontalAlignment.Right => TextAlignment.Right, _ => TextAlignment.Center } };
@@ -135,6 +138,9 @@ public static class Exporter
                     break;
                 case Wpf.LineBreak:
                     runs.Add(new XRun { Break = true });
+                    break;
+                case Wpf.InlineUIContainer { Child: System.Windows.Controls.Border { Tag: string math } } when math.StartsWith(Embeds.MathPrefix):
+                    runs.Add(new XRun { Text = math[Embeds.MathPrefix.Length..] });
                     break;
                 case Wpf.InlineUIContainer { Child: System.Windows.Controls.Image img }:
                     if (ImageRun(img) is XRun ir) runs.Add(ir);
@@ -198,9 +204,10 @@ public static class Exporter
     private static (byte[] Bytes, bool Jpeg) PortableImage(string path)
     {
         string ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is ".png") return (File.ReadAllBytes(path), false);
-        if (ext is ".jpg" or ".jpeg") return (File.ReadAllBytes(path), true);
-        using var src = File.OpenRead(path);
+        var raw = File.ReadAllBytes(path);
+        if (ext is ".png") return (raw, false);
+        if (ext is ".jpg" or ".jpeg") return (raw, true);
+        using var src = new MemoryStream(raw);
         var frame = BitmapDecoder.Create(src, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
         var png = new PngBitmapEncoder();
         png.Frames.Add(frame);
@@ -414,8 +421,9 @@ public static class Exporter
                             string ext = Path.GetExtension(file).ToLowerInvariant();
                             if (ext is not (".png" or ".jpg" or ".jpeg"))
                             {
-                                file = Path.Combine(Path.GetTempPath(), $"notehawk-{Guid.NewGuid():N}.png");
-                                File.WriteAllBytes(file, PortableImage(r.ImagePath).Bytes);
+                                var portable = PortableImage(r.ImagePath);
+                                file = Path.Combine(Path.GetTempPath(), $"notehawk-{Guid.NewGuid():N}{(portable.Jpeg ? ".jpg" : ".png")}");
+                                File.WriteAllBytes(file, portable.Bytes);
                                 temp.Add(file);
                             }
                             var img = p.AddImage(file);

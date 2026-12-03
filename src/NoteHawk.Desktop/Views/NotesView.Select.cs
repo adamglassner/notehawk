@@ -245,6 +245,7 @@ public sealed partial class NotesView
     {
         var notes = Picked;
         if (notes.Count == 0 || Book?.ReadOnly == true) return;
+        if (!ConfirmForGood(notes)) return;
         int linked = notes.Sum(TaskHawkLink.SentLinks);
         if (linked > 0)
         {

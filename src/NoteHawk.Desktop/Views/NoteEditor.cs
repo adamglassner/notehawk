@@ -43,6 +43,9 @@ public sealed partial class NoteEditor : DockPanel
         var format = BuildFormatBar();
         SetDock(format, Dock.Top);
         Children.Add(format);
+        _find = new FindBar(Body, Changed);
+        SetDock(_find, Dock.Top);
+        Children.Add(_find);
 
         var status = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(24, 7, 24, 7) };
         status.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
@@ -95,8 +98,8 @@ public sealed partial class NoteEditor : DockPanel
         Body.Background = Brushes.Transparent;
         Body.BorderThickness = new Thickness(0);
         Body.Padding = new Thickness(0);
-        Body.FontSize = 15;
-        Body.FontFamily = new FontFamily("Segoe UI");
+        Body.FontSize = App.Settings.EditorFontSize;
+        Body.FontFamily = new FontFamily(App.Settings.EditorFont);
         Body.AcceptsTab = true;
         Body.IsDocumentEnabled = true;
         Body.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
@@ -110,15 +113,17 @@ public sealed partial class NoteEditor : DockPanel
         Body.AllowDrop = true;
         Body.PreviewDragOver += (_, e) =>
         {
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Any(ImageStore.IsImageFile)) { e.Effects = DragDropEffects.Copy; e.Handled = true; }
+            if (!_readOnly && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Any(File.Exists)) { e.Effects = DragDropEffects.Copy; e.Handled = true; }
         };
         Body.PreviewDrop += (_, e) =>
         {
-            if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || !files.Any(ImageStore.IsImageFile)) return;
+            if (_readOnly || e.Data.GetData(DataFormats.FileDrop) is not string[] files || !files.Any(File.Exists)) return;
             e.Handled = true;
             var pos = Body.GetPositionFromPoint(e.GetPosition(Body), snapToText: true);
             if (pos != null) Body.CaretPosition = pos;
-            foreach (var f in files.Where(ImageStore.IsImageFile)) InsertImageFile(f);
+            // Pictures go in as pictures; any other file becomes an attachment card.
+            foreach (var f in files.Where(f => File.Exists(f) && ImageStore.IsImageFile(f))) InsertImageFile(f);
+            AttachFiles(files.Where(f => File.Exists(f) && !ImageStore.IsImageFile(f)).ToList());
         };
         System.Windows.Automation.AutomationProperties.SetName(Body, "Note text");
         // Its own adorner layer, for the TaskHawk tags drawn after linked lines (and so screenshots include them).
@@ -148,7 +153,12 @@ public sealed partial class NoteEditor : DockPanel
         Body.TextChanged += (_, _) => { if (!_loading) RefreshOutlineSoon(); };
 
         _statusTimer.Tick += (_, _) => { _statusTimer.Stop(); _saved.Text = SavedText; };
+        PageStyleChanged += OnPageStyleChanged;
+        App.ThemeChanged += OnPageStyleChanged;
+        Unloaded += (_, _) => { PageStyleChanged -= OnPageStyleChanged; App.ThemeChanged -= OnPageStyleChanged; };
+        Loaded += (_, _) => { PageStyleChanged -= OnPageStyleChanged; App.ThemeChanged -= OnPageStyleChanged; PageStyleChanged += OnPageStyleChanged; App.ThemeChanged += OnPageStyleChanged; ApplyPageStyle(); };
         SetUpTaskHawk();
+        SetUpExtras();
         Show(null);
     }
 
@@ -174,6 +184,7 @@ public sealed partial class NoteEditor : DockPanel
             TitleBox.Text = note.Title;
             _folds.Clear();
             Body.Document = LoadDocument(note.Xaml);
+            ApplyPageStyle();
             HookImages();
             HookLinks();
             RestoreFolds();
@@ -203,23 +214,76 @@ public sealed partial class NoteEditor : DockPanel
                                    FlowDocument.TextAlignmentProperty, FlowDocument.LineHeightProperty })
             doc.ClearValue(dp);
         doc.PagePadding = new Thickness(0);
-        doc.LineHeight = 24;
+        doc.LineHeight = LineHeight;
         if (doc.Blocks.Count == 0) doc.Blocks.Add(new Paragraph());
         ImageStore.Rehydrate(doc);
+        Embeds.Rehydrate(doc);
         return doc;
     }
 
     public static string SaveDocument(FlowDocument doc)
     {
         // PagePadding/LineHeight are editor settings, not part of the page.
+        var paper = doc.ReadLocalValue(FlowDocument.BackgroundProperty);
         doc.ClearValue(FlowDocument.PagePaddingProperty);
         doc.ClearValue(FlowDocument.LineHeightProperty);
-        try { return ImageStore.WithoutSources(doc, () => XamlWriter.Save(doc)); }
+        doc.ClearValue(FlowDocument.BackgroundProperty);
+        try { return ImageStore.WithoutSources(doc, () => Embeds.WithoutCards(doc, () => XamlWriter.Save(doc))); }
         finally
         {
             doc.PagePadding = new Thickness(0);
-            doc.LineHeight = 24;
+            doc.LineHeight = LineHeight;
+            if (paper != DependencyProperty.UnsetValue) doc.Background = (Brush)paper;
         }
+    }
+
+    // ===== Page style (Settings › Page style) =====
+
+    /// <summary>Raised when the default font or page style changes in Settings.</summary>
+    public static event EventHandler? PageStyleChanged;
+
+    public static void RaisePageStyleChanged() => PageStyleChanged?.Invoke(null, EventArgs.Empty);
+
+    /// <summary>Line height for the default text size and line spacing.</summary>
+    public static double LineHeight => Math.Round(App.Settings.EditorFontSize * App.Settings.LineSpacing switch { "compact" => 1.35, "relaxed" => 1.95, _ => 1.6 });
+
+    public static double PageMaxWidth => App.Settings.PageWidth switch { "wide" => 1100, "full" => double.PositiveInfinity, _ => 820 };
+
+    private void OnPageStyleChanged(object? sender, EventArgs e) => ApplyPageStyle();
+
+    public void ApplyPageStyle()
+    {
+        Body.FontFamily = new FontFamily(App.Settings.EditorFont);
+        Body.FontSize = App.Settings.EditorFontSize;
+        _canvas.MaxWidth = PageMaxWidth;
+        SpellCheck.SetIsEnabled(Body, App.Settings.SpellCheck && !_readOnly);
+        if (Body.Document is { } doc)
+        {
+            doc.LineHeight = LineHeight;
+            doc.Background = Paper(App.Settings.PagePaper, LineHeight);
+        }
+    }
+
+    /// <summary>Plain, lined or grid paper (drawn behind the text, scrolling with it).</summary>
+    public static Brush Paper(string kind, double lineHeight)
+    {
+        if (kind is not ("lined" or "grid")) return Brushes.Transparent;
+        var line = Application.Current.TryFindResource("Brush.Border") is SolidColorBrush b ? b.Color : Color.FromRgb(0xDD, 0xDD, 0xE5);
+        var pen = new Pen(new SolidColorBrush(line), 1);
+        pen.Freeze();
+        double h = lineHeight;
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, h, h))));
+        group.Children.Add(new GeometryDrawing(null, pen, new LineGeometry(new Point(0, h - 0.5), new Point(h, h - 0.5))));
+        if (kind == "grid") group.Children.Add(new GeometryDrawing(null, pen, new LineGeometry(new Point(h - 0.5, 0), new Point(h - 0.5, h))));
+        var brush = new DrawingBrush(group)
+        {
+            TileMode = TileMode.Tile, Stretch = Stretch.None,
+            Viewport = new Rect(0, 0, h, h), ViewportUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, h, h), ViewboxUnits = BrushMappingMode.Absolute,
+        };
+        brush.Freeze();
+        return brush;
     }
 
     public static string PlainText(FlowDocument doc)
@@ -227,6 +291,7 @@ public sealed partial class NoteEditor : DockPanel
         var sb = new StringBuilder();
         foreach (var p in AllParagraphs(doc.Blocks))
             sb.Append(new TextRange(p.ContentStart, p.ContentEnd).Text).Append('\n');
+        sb.Append(Embeds.SearchText(doc));
         return sb.ToString().TrimEnd('\n');
     }
 
@@ -243,6 +308,9 @@ public sealed partial class NoteEditor : DockPanel
                     break;
                 case System.Windows.Documents.Section s:
                     foreach (var p in AllParagraphs(s.Blocks)) yield return p;
+                    break;
+                case Table t:
+                    foreach (var g in t.RowGroups) foreach (var r in g.Rows) foreach (var c in r.Cells) foreach (var p in AllParagraphs(c.Blocks)) yield return p;
                     break;
             }
         }
@@ -351,6 +419,7 @@ public sealed partial class NoteEditor : DockPanel
 
     private void Body_KeyDown(object sender, KeyEventArgs e)
     {
+        if (ExtrasKeyDown(e)) return;
         if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; ShowLinkDialog(); return; }
         if (SelectedImage is Image selected)
         {
@@ -439,6 +508,7 @@ public sealed partial class NoteEditor : DockPanel
         {
             _readOnly = value;
             Body.IsReadOnly = value;
+            SpellCheck.SetIsEnabled(Body, App.Settings.SpellCheck && !value);
             TitleBox.IsReadOnly = value;
             IsEnabledToolbar(Note != null);
         }
@@ -539,8 +609,10 @@ public sealed partial class NoteEditor : DockPanel
         row.Children.Add(Ui.Separator());
         row.Children.Add(Cmd(Ic.ImageAdd, "Insert picture (you can also paste or drag one in)", PickImage));
         row.Children.Add(Cmd(Ic.Link, "Link to a page or web address (Ctrl+K). Tip: type [[Page name]]", ShowLinkDialog));
-        row.Children.Add(Ui.ToolButton("Tables", Ic.Table, "Insert table (coming soon)"));
-        row.Children.Add(Ui.ToolButton("Attachments", Ic.Attach, "Attach a file (coming soon)"));
+        row.Children.Add(DropCmd(Ic.Table, "Table: insert one, or change the table you're in", () => TableUi.Menu(Body, Changed)));
+        row.Children.Add(Cmd(Ic.Attach, "Attach files (or drag them onto the page)", PickAttachments));
+        row.Children.Add(DropCmd(Ic.CodeBlock, "Code block", CodeMenu));
+        row.Children.Add(Cmd(Ic.Math, "Equation, like x^2 + y^2 = r^2", InsertMath));
         row.Children.Add(Ui.Separator());
         row.Children.Add(Cmd(Ic.Header, "Outline: headings in this page; jump to them and fold sections", ToggleOutline));
         row.Children.Add(Ui.ToolButton("Drawing and ink", Ic.Ink, "Draw (coming soon)"));

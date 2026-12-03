@@ -87,8 +87,8 @@ public partial class App : Application
             try { if (System.IO.Directory.Exists(AppSettings.Root)) System.IO.Directory.Delete(AppSettings.Root, true); } catch { /* fresh enough */ }
         }
         Settings = AppSettings.Load();
-        NoteStore.Load();
         ApplyTheme(Settings.Theme);
+        NoteStore.Load();
 
         // Last-resort safety net: report unexpected errors instead of closing the app.
         DispatcherUnhandledException += (_, args) =>

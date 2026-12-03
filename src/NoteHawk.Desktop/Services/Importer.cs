@@ -97,6 +97,7 @@ public static class Importer
             Edited = n.Edited,
             Tags = n.Tags,
         };
+        section = NoteStore.Writable(section);
         section.Notes.Add(note);
         return note;
     }

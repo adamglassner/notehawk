@@ -4,7 +4,7 @@
 
 A free notes app for Windows from **Bytehawk Studio**, part of the Hawk suite. It works like Evernote and OneNote together: notebooks with OneNote-style section tabs and pages, an Evernote-style note list and Home dashboard, tags, tasks and search. It uses Bytehawk's Hawkline look (the same left sidebar as Guardrail EHS and WillowWallet).
 
-> **Version 0.6.0:** notebooks (in stacks), section groups, sections and pages with subpages; pictures, checklists you can link to TaskHawk tasks, links between pages, an outline with folding, tags, favorites, saved searches and an archive. Templates, a calendar with daily journal pages, meeting notes and reminders, the Trash and page history. Sync between your PCs and shared notebooks through your own [NoteHawk Server](server/README.md), end-to-end encrypted. Import from Evernote, OneNote and Word; export to Word and PDF. Tables, ink and more are still **coming soon**.
+> **Version 0.7.0:** notebooks (in stacks), section groups, sections and pages with subpages; pictures, tables, code blocks, equations and attached files; checklists you can link to TaskHawk tasks, links between pages, an outline with folding, tags, favorites, saved searches and an archive. Find and replace, spell check, print with a preview, and your choice of font and page style. Password-protected sections like OneNote's. Templates, a calendar with daily journal pages, meeting notes and reminders, the Trash, page history and daily backups. Sync between your PCs and shared notebooks through your own [NoteHawk Server](server/README.md), end-to-end encrypted. Import from Evernote, OneNote and Word; export to Word and PDF. Ink, audio and more are still **coming soon**.
 
 ## Run it
 
@@ -14,13 +14,10 @@ A free notes app for Windows from **Bytehawk Studio**, part of the Hawk suite. I
 
 ## Planned
 
-- Rich text editor: styles, fonts, lists, checklists, tables, images, attachments, code blocks, ink and audio
-- Notebooks → sections → pages, section groups, notebook stacks
+- Ink and audio recordings in pages
 - Search, including text in images and PDFs
 - Web clipper
-- PIN/password lock with encrypted notes
 - Comments on shared pages
-- Import from Evernote (.enex) and OneNote
 
 ## Project layout
 

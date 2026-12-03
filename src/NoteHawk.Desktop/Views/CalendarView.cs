@@ -29,7 +29,7 @@ public sealed class CalendarView : UserControl
         var root = new StackPanel();
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-        var journal = Ui.Btn(Ic.Journal, "Today's journal", () => Open(CalendarData.OpenJournal(DateTime.Today)), "PrimaryButton", "Open or start today's journal page (Ctrl+J)");
+        var journal = Ui.Btn(Ic.Journal, "Today's journal", () => Open(CalendarData.OpenJournal(DateTime.Today)), "PrimaryButton", "Open or start today's journal page (Ctrl+Shift+J)");
         journal.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(journal, Dock.Right);
         header.Children.Add(journal);

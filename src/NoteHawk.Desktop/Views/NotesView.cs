@@ -20,6 +20,8 @@ public sealed partial class NotesView : UserControl
     public string GroupPath { get; private set; } = "";
     public Note? Current => Editor.Note;
     public NoteEditor Editor { get; } = new();
+    /// <summary>The password box shown for a locked section.</summary>
+    public LockedSectionPanel LockedPanel => _locked;
 
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
     private readonly StackPanel _list = new();
@@ -35,6 +37,7 @@ public sealed partial class NotesView : UserControl
     private readonly Button _notebookButton = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(8, 6, 10, 6), Margin = new Thickness(0, 0, 14, 8), ToolTip = "Switch notebook" };
     private readonly Dictionary<Note, Border> _cards = [];
     private readonly Button _newPage = new();
+    private readonly LockedSectionPanel _locked = new();
     private readonly Border _viewOnly = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(14, 0, 14, 10), Visibility = Visibility.Collapsed };
 
     public NotesView(Notebook? book = null, Section? section = null, Note? note = null)
@@ -111,9 +114,11 @@ public sealed partial class NotesView : UserControl
         if (Section != null && Book != null && !Book.Sections.Contains(Section)) { ShowBook(Book); return; }
         if (Book != null && GroupPath.Length > 0 && !Book.Groups.Contains(GroupPath, StringComparer.CurrentCultureIgnoreCase))
             GroupPath = Section?.Group ?? "";
+        bool wasLocked = _locked.IsVisible || _locked.Visibility == Visibility.Visible;
         BuildTabs();
         BuildList();
         if (Editor.Note != null && NoteStore.Locate(Editor.Note) == null) Editor.Show(Visible().FirstOrDefault());
+        else if (Editor.Note == null && wasLocked && !SectionLocks.IsLocked(Section)) Editor.Show(Visible().FirstOrDefault()); // just unlocked
         else Editor.UpdateMeta();
         HighlightSelected();
         UpdateHeader();
@@ -131,6 +136,7 @@ public sealed partial class NotesView : UserControl
                 : NoteStore.DefaultSection();
             Open(b, s, null);
         }
+        if (SectionLocks.IsLocked(Section)) { Toaster.Show($"Unlock {Section!.Name} first to add pages to it."); return Editor.Note ?? new Note(); }
         if (Book?.ReadOnly == true) { Toaster.Show($"{Book.Name} is view-only. Ask {Book.SharedBy} for edit access to add pages."); return Editor.Note ?? Section!.Notes.FirstOrDefault() ?? new Note(); }
         var template = Section!.DefaultTemplate is Guid tid ? TemplateStore.Find(tid) : null;
         var note = template != null ? TemplateStore.NewPage(Section!, template) : NoteStore.AddNote(Section!);
@@ -148,7 +154,7 @@ public sealed partial class NotesView : UserControl
     /// <summary>A new page in the open section, filled in from a template.</summary>
     public Note NewPageFromTemplate(NoteTemplate template, DateTime? day = null)
     {
-        if (Book == null || Section == null || Book.ReadOnly)
+        if (Book == null || Section == null || Book.ReadOnly || SectionLocks.IsLocked(Section))
         {
             var (b, s) = NoteStore.DefaultSection();
             Open(b, s, null);
@@ -173,13 +179,14 @@ public sealed partial class NotesView : UserControl
         Toaster.Show(picked == TemplatePicker.Blank ? $"New pages in {section.Name} start blank" : $"New pages in {section.Name} start from {picked.Name}");
     }
 
-    private void ShowHistory()
+    public void ShowHistory()
     {
         if (Current is not Note note) return;
+        if (SectionLocks.IsProtected(Section)) { Toaster.Show("Pages in password-protected sections don't keep a history."); return; }
         if (PageHistoryDialog.Run(note)) Editor.Show(note);
     }
 
-    private void SetReminder()
+    public void SetReminder()
     {
         if (Current is not Note note) return;
         Editor.Flush();
@@ -315,6 +322,7 @@ public sealed partial class NotesView : UserControl
 
     private void DeleteNote(Note note)
     {
+        if (!ConfirmForGood([note])) return;
         int linked = TaskHawkLink.SentLinks(note);
         if (linked > 0)
         {
@@ -330,6 +338,15 @@ public sealed partial class NotesView : UserControl
         if (note == Editor.Note) Editor.Show(null);
         NoteStore.DeleteNote(note);
         MainWindow.UndoDelete(note.DisplayTitle, NoteStore.Trash.FirstOrDefault(t => t.Note == note));
+    }
+
+    /// <summary>Pages in a password-protected section skip the Trash (it isn't encrypted), so ask first.</summary>
+    internal bool ConfirmForGood(IReadOnlyList<Note> notes)
+    {
+        if (!notes.Any(n => NoteStore.Locate(n)?.Section.Lock != null)) return true;
+        string what = notes.Count == 1 ? $"\"{notes[0].DisplayTitle}\"" : $"These {notes.Count} pages";
+        return Prompts.Confirm(notes.Count == 1 ? "Delete page for good?" : $"Delete {notes.Count} pages for good?",
+            $"{what} {(notes.Count == 1 ? "is" : "are")} in a password-protected section, so {(notes.Count == 1 ? "it" : "they")} won't go to the Trash. This can't be undone.", "Delete for good");
     }
 
     // ===== Section tabs =====
@@ -495,11 +512,18 @@ public sealed partial class NotesView : UserControl
         var stack = new StackPanel();
         stack.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(2), Margin = new Thickness(10, 0, 10, 0), Background = Ui.Hex(section.Color), Opacity = selected ? 1 : 0.55 });
         var label = Ui.Text(section.Name, muted: !selected, size: 13.5, weight: selected ? FontWeights.SemiBold : FontWeights.Normal);
-        label.Margin = new Thickness(16, 8, 16, 10);
         label.MaxWidth = 200;
-        stack.Children.Add(label);
+        var labelRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 8, 16, 10) };
+        if (section.Lock != null)
+        {
+            bool open = SectionLocks.IsOpen(section);
+            labelRow.Children.Add(Ui.Icon(open ? Ic.ShieldLock : Ic.Lock, 12, open ? "Brush.Accent" : "Brush.TextMuted").Also(i => { i.Margin = new Thickness(0, 0, 6, 0); i.VerticalAlignment = VerticalAlignment.Center; }));
+        }
+        labelRow.Children.Add(label);
+        stack.Children.Add(labelRow);
         tab.Child = stack;
-        tab.ToolTip = $"{section.Notes.Count} page{(section.Notes.Count == 1 ? "" : "s")} · right-click for options";
+        tab.ToolTip = SectionLocks.IsLocked(section) ? "Password protected · locked · right-click for options"
+            : (section.Lock != null ? "Password protected · open · " : "") + $"{section.Notes.Count} page{(section.Notes.Count == 1 ? "" : "s")} · right-click for options";
         tab.MouseEnter += (_, _) => { if (section != Section) tab.SetResourceReference(Border.BackgroundProperty, "Brush.SurfaceAlt"); };
         tab.MouseLeave += (_, _) => { if (section != Section) tab.SetResourceReference(Border.BackgroundProperty, "Brush.Bg"); };
         tab.MouseLeftButtonUp += (_, _) => { if (section != Section) ShowSection(section); };
@@ -510,6 +534,22 @@ public sealed partial class NotesView : UserControl
         menu.Items.Add(Item(Ic.Folder, "Move to group…", () => MoveSectionMenu(section, tab)));
         menu.Items.Add(Item(Ic.Star, section.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(section, !section.Favorite)));
         menu.Items.Add(Item(Ic.Template, "Default template for new pages…", () => ChooseDefaultTemplate(section)));
+        menu.Items.Add(new Separator());
+        if (section.Lock == null)
+        {
+            if (Book?.ReadOnly != true) menu.Items.Add(Item(Ic.ShieldLock, "Password protect this section…", () => new ProtectSectionDialog(section).ShowDialog()));
+        }
+        else
+        {
+            if (SectionLocks.IsOpen(section)) menu.Items.Add(Item(Ic.Lock, "Lock section", () => SectionLocks.Lock(section)));
+            else menu.Items.Add(Item(Ic.ShieldLock, "Unlock…", () => ShowSection(section)));
+            menu.Items.Add(Item(Ic.Lock, "Lock all protected sections (Ctrl+Alt+L)", () => SectionLocks.LockAll(announce: true)));
+            if (Book?.ReadOnly != true)
+            {
+                menu.Items.Add(Item(Ic.Key, "Change password…", () => new ChangeSectionPasswordDialog(section).ShowDialog()));
+                menu.Items.Add(Item(Ic.ShieldLock, "Remove password…", () => new RemoveSectionPasswordDialog(section).ShowDialog()));
+            }
+        }
         menu.Items.Add(new Separator());
         foreach (var mi in ExportUi.Items(() => NoteStore.Sorted(section.Notes, App.Settings.NoteSort).ToList(), "section", section.Name)) menu.Items.Add(mi);
         menu.Items.Add(new Separator());
@@ -623,7 +663,10 @@ public sealed partial class NotesView : UserControl
         int total = Section?.Notes.Count ?? 0;
         var rows = Rows();
         var visible = rows.Select(r => r.Note).ToList();
-        _listCount.Text = _filter.Text.Length > 0 ? $"{visible.Count} of {total} pages" : total == 1 ? "1 page" : $"{total} pages";
+        bool locked = SectionLocks.IsLocked(Section);
+        _listCount.Text = locked ? "Password protected · locked" : _filter.Text.Length > 0 ? $"{visible.Count} of {total} pages" : total == 1 ? "1 page" : $"{total} pages";
+        _newPage.IsEnabled = !locked;
+        _filter.IsEnabled = !locked;
         _list.Children.Clear();
         _cards.Clear();
         _checks.Clear();
@@ -636,7 +679,7 @@ public sealed partial class NotesView : UserControl
         }
         if (visible.Count == 0)
         {
-            string msg = Section == null ? "Add a section to start writing." : _filter.Text.Length > 0 ? "No pages match." : "No pages yet. Click New page to start.";
+            string msg = Section == null ? "Add a section to start writing." : locked ? "This section is locked. Type its password on the right to see its pages." : _filter.Text.Length > 0 ? "No pages match." : "No pages yet. Click New page to start.";
             _list.Children.Add(Ui.Wrap(msg, muted: true).Also(t => { t.Margin = new Thickness(12, 20, 12, 0); t.TextAlignment = TextAlignment.Center; }));
         }
         UpdatePickBar();
@@ -783,12 +826,16 @@ public sealed partial class NotesView : UserControl
         top.Children.Add(_crumbs);
         DockPanel.SetDock(top, Dock.Top);
         dock.Children.Add(top);
-        dock.Children.Add(Editor);
+        var host = new Grid();
+        host.Children.Add(Editor);
+        host.Children.Add(_locked);
+        dock.Children.Add(host);
         return dock;
     }
 
     private void UpdateHeader()
     {
+        _locked.Show(Section);
         string group = GroupPath.Length > 0 ? "  ›  " + string.Join("  ›  ", GroupPath.Split('/')) : "";
         _crumbs.Text = Book == null ? "" : Section == null ? Book.Name + group : $"{Book.Name}{group}  ›  {Section.Name}";
         bool pinned = Current?.Pinned == true;

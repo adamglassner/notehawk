@@ -233,5 +233,6 @@ public static class Ui
     }
 
     /// <summary>"3 pages" / "1 page".</summary>
-    public static string Count(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+    public static string Count(int n, string word) =>
+        $"{n} {(n == 1 ? word : word.EndsWith("ch") || word.EndsWith("sh") || word.EndsWith('s') || word.EndsWith('x') ? word + "es" : word + "s")}";
 }

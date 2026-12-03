@@ -44,7 +44,7 @@ public static class StarterContent
                                 .Bullet("Every checklist line shows up on the Tasks page")
                                 .Bullet("Search (Ctrl+F) looks through every title, page and tag")
                                 .Bullet("These starter notes are yours to edit or delete")
-                                .Callout("Notes are saved on this PC only. Sync through your own NoteHawk Server is coming later."),
+                                .Callout("Notes save on this PC automatically. To keep them the same on every PC and share notebooks, connect your own NoteHawk Server in Settings › Sync & sharing."),
                                 pinned: true),
                         ],
                     },
