@@ -46,6 +46,13 @@ ICONS = [
     ('CalendarAdd', 'calendar_add'), ('AlertOn', 'alert_on'), ('Meeting', 'people_audience'), ('Journal', 'book_clock'),
     ('DocumentAdd', 'document_add'), ('EyeOff', 'eye_off'), ('Refresh', 'arrow_clockwise'), ('PersonRemove', 'person_delete'),
     ('Today', 'calendar_today'), ('LockOpen', 'lock_open'), ('Edit', 'edit'),
+    ('CodeBlock', 'code_block'), ('Math', 'math_formula'), ('Print', 'print'), ('Keyboard', 'keyboard'),
+    ('PaintBrush', 'paint_brush'), ('Spelling', 'text_proofing_tools'), ('Replace', 'arrow_swap'), ('Archive', 'archive'),
+    ('Zip', 'folder_zip'), ('TableAdd', 'table_add'), ('RowAdd', 'table_insert_row'), ('ColumnAdd', 'table_insert_column'),
+    ('RowDelete', 'table_delete_row'), ('ColumnDelete', 'table_delete_column'), ('TableResize', 'table_resize_column'),
+    ('TableDelete', 'table_dismiss'), ('ArrowUp', 'arrow_up'), ('ArrowDown', 'arrow_down'), ('ShieldLock', 'shield_lock'),
+    ('Open', 'open'), ('Upload', 'arrow_upload'), ('TextFont', 'text_font'), ('MultiSelect', 'multiselect_ltr'),
+    ('SelectAll', 'select_all_on'),
 ]
 CP = {name: 0xE000 + i for i, (name, _) in enumerate(ICONS)}
 

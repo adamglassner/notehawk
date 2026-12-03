@@ -12,7 +12,7 @@ namespace NoteHawk.Views;
 /// The main notes screen: notebook switcher and OneNote-style section tabs across the top, an Evernote-style
 /// list of pages on the left and the page editor on the right.
 /// </summary>
-public sealed class NotesView : UserControl
+public sealed partial class NotesView : UserControl
 {
     public Notebook? Book { get; private set; }
     public Section? Section { get; private set; }
@@ -54,6 +54,7 @@ public sealed class NotesView : UserControl
 
         Editor.Edited += (_, _) => RefreshCard(Editor.Note);
         Editor.NewPageRequested += (_, _) => NewPage();
+        PreviewKeyDown += OnPickKeys;
         Loaded += (_, _) => NoteStore.Changed += OnStoreChanged;
         Unloaded += (_, _) => { NoteStore.Changed -= OnStoreChanged; Editor.Flush(); };
 
@@ -94,6 +95,7 @@ public sealed class NotesView : UserControl
         Section = section;
         GroupPath = group ?? section?.Group ?? "";
         _filter.Text = "";
+        ResetPicks();
         Editor.ReadOnly = book?.ReadOnly == true;
         BuildTabs();
         BuildList();
@@ -534,6 +536,9 @@ public sealed class NotesView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(sort, "Sort pages");
         DockPanel.SetDock(sort, Dock.Right);
         head.Children.Add(sort);
+        var pick = BuildPickButton();
+        DockPanel.SetDock(pick, Dock.Right);
+        head.Children.Add(pick);
         var titles = new StackPanel();
         titles.Children.Add(_listTitle);
         titles.Children.Add(_listCount.Also(t => t.Margin = new Thickness(0, 2, 0, 0)));
@@ -560,10 +565,16 @@ public sealed class NotesView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(add, "New page");
         DockPanel.SetDock(add, Dock.Top);
         dock.Children.Add(add);
+        var bar = BuildPickBar();
+        DockPanel.SetDock(bar, Dock.Top);
+        dock.Children.Add(bar);
         _viewOnly.SetResourceReference(Border.BackgroundProperty, "Brush.AccentSoft");
         DockPanel.SetDock(_viewOnly, Dock.Top);
         dock.Children.Add(_viewOnly);
 
+        _list.Focusable = true;
+        _list.FocusVisualStyle = null;
+        System.Windows.Automation.AutomationProperties.SetName(_list, "Pages");
         dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = _list, Padding = new Thickness(10, 0, 10, 12) });
         pane.Child = dock;
         return pane;
@@ -615,6 +626,8 @@ public sealed class NotesView : UserControl
         _listCount.Text = _filter.Text.Length > 0 ? $"{visible.Count} of {total} pages" : total == 1 ? "1 page" : $"{total} pages";
         _list.Children.Clear();
         _cards.Clear();
+        _checks.Clear();
+        _picked.IntersectWith(visible);
         foreach (var (note, depth, hasChildren) in rows)
         {
             var card = NoteCard(note, depth, hasChildren);
@@ -626,19 +639,21 @@ public sealed class NotesView : UserControl
             string msg = Section == null ? "Add a section to start writing." : _filter.Text.Length > 0 ? "No pages match." : "No pages yet. Click New page to start.";
             _list.Children.Add(Ui.Wrap(msg, muted: true).Also(t => { t.Margin = new Thickness(12, 20, 12, 0); t.TextAlignment = TextAlignment.Center; }));
         }
+        UpdatePickBar();
     }
 
     private Border NoteCard(Note note, int depth = 0, bool hasChildren = false)
     {
         var card = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(20 * depth, 0, 0, 4), Cursor = Cursors.Hand, BorderThickness = new Thickness(1) };
         FillCard(card, note, hasChildren);
-        card.MouseEnter += (_, _) => { if (note != Current) card.SetResourceReference(Border.BackgroundProperty, "Brush.SurfaceAlt"); };
-        card.MouseLeave += (_, _) => { if (note != Current) card.SetResourceReference(Border.BackgroundProperty, "Brush.Surface"); };
-        card.MouseLeftButtonUp += (_, _) => { if (note != Current) ShowNote(note); };
+        card.MouseEnter += (_, _) => { if (!IsLit(note)) card.SetResourceReference(Border.BackgroundProperty, "Brush.SurfaceAlt"); };
+        card.MouseLeave += (_, _) => { if (!IsLit(note)) card.SetResourceReference(Border.BackgroundProperty, "Brush.Surface"); };
+        card.MouseLeftButtonUp += (_, e) => CardClicked(note, e);
         var menu = new ContextMenu();
         menu.Opened += (_, _) =>
         {
             menu.Items.Clear();
+            if (FillPickMenu(menu, note)) return;
             menu.Items.Add(Item(Ic.NoteAdd, "New subpage", () => NewPage(note)));
             menu.Items.Add(Item(Ic.Indent, "Make subpage (of the page above)", () => MakeSubpage(note)));
             if (note.ParentId != null) menu.Items.Add(Item(Ic.ChevronLeft, "Promote (move up a level)", () => Promote(note)));
@@ -648,6 +663,7 @@ public sealed class NotesView : UserControl
             menu.Items.Add(Item(Ic.Alert, note.Reminder != null && !note.ReminderDone ? "Change reminder…" : "Remind me…", () => { ShowNote(note); SetReminder(); }));
             menu.Items.Add(Item(Ic.History, "Page history…", () => { ShowNote(note); ShowHistory(); }));
             foreach (var mi in ExportUi.Items(() => [note], "page", note.DisplayTitle)) menu.Items.Add(mi);
+            menu.Items.Add(Item(Ic.MultiSelect, "Select pages…", () => StartPicking(note)));
             menu.Items.Add(Item(Ic.Delete, "Move page to Trash", () => DeleteNote(note), danger: true));
         };
         menu.Items.Add(new MenuItem()); // filled when opened
@@ -685,7 +701,15 @@ public sealed class NotesView : UserControl
         if (open > 0) foot.Children.Add(Ui.Chip($"{open} to do", Ic.Task).Also(c => c.Margin = new Thickness(10, 0, 0, 0)));
         else if (note.Tags.Count > 0) foot.Children.Add(Ui.Chip(note.Tags[0], Ic.Tag).Also(c => c.Margin = new Thickness(10, 0, 0, 0)));
         text.Children.Add(foot);
-        card.Child = text;
+        // While selecting, a tick box sits at the left of each card.
+        var row = new DockPanel();
+        var check = new Border { Width = 26, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 1, 4, 0), Background = Brushes.Transparent };
+        DockPanel.SetDock(check, Dock.Left);
+        row.Children.Add(check);
+        row.Children.Add(text);
+        _checks[note] = check;
+        FillCheck(note);
+        card.Child = row;
     }
 
     private void RefreshCard(Note? note)
@@ -699,9 +723,11 @@ public sealed class NotesView : UserControl
     {
         foreach (var (note, card) in _cards)
         {
-            bool selected = note == Current;
-            card.SetResourceReference(Border.BackgroundProperty, selected ? "Brush.AccentSoft" : "Brush.Surface");
-            card.SetResourceReference(Border.BorderBrushProperty, selected ? "Brush.AccentSoft" : "Brush.Surface");
+            bool lit = IsLit(note);
+            bool picked = _picked.Contains(note);
+            card.SetResourceReference(Border.BackgroundProperty, lit ? "Brush.AccentSoft" : "Brush.Surface");
+            card.SetResourceReference(Border.BorderBrushProperty, picked ? "Brush.Accent" : lit ? "Brush.AccentSoft" : "Brush.Surface");
+            FillCheck(note);
         }
     }
 
