@@ -1364,11 +1364,11 @@ public static class SelfTest
                 Expect(!secJson.Contains("Dear diary") && !secJson.Contains("sync test"), "page text inside the section record");
                 // Another PC gets the section locked, and the password opens it there.
                 var dto = System.Text.Json.JsonSerializer.Deserialize<Section>(secJson)!;
+                SectionLocks.LockAll(announce: false); // (it's open on this PC, which shares the section's id)
                 var copy = new Section { Id = section.Id, Name = dto.Name };
                 SectionLocks.ApplyRemote(copy, dto.Lock);
                 Expect(copy.Notes.Count == 0 && copy.Lock != null, "not locked on the other PC");
                 Expect(await SectionLocks.CheckAsync(copy, "diary-pass"), "password doesn't open the synced lock");
-                SectionLocks.LockAll(announce: false);
                 NoteStore.DeleteSection(personal, NoteStore.Notebooks.SelectMany(b => b.Sections).First(x => x.Id == section.Id));
                 await SyncService.SyncNowAsync();
             });

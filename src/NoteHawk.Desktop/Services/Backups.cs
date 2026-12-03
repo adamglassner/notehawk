@@ -40,6 +40,8 @@ public static class Backups
         NoteStore.SaveNow();
         Directory.CreateDirectory(Folder);
         string path = toPath ?? Path.Combine(Folder, $"NoteHawk-backup-{DateTime.Now:yyyy-MM-dd-HHmmss}.zip");
+        // Two in the same second (like the safety backup made just before restoring): never overwrite one.
+        for (int i = 2; toPath == null && File.Exists(path); i++) path = Path.Combine(Folder, $"NoteHawk-backup-{DateTime.Now:yyyy-MM-dd-HHmmss}-{i}.zip");
         string temp = path + ".tmp";
         var files = Sources().ToList();
         var manifest = new ManifestData(App.VersionText, DateTime.Now, NoteStore.Notebooks.Count, NoteStore.AllNotes.Count(), note);
@@ -106,6 +108,15 @@ public static class Backups
     {
         using (var check = ZipFile.OpenRead(path))
             if (check.GetEntry("notes.json") == null) throw new InvalidDataException("That isn't a NoteHawk backup.");
+        // Work from a copy, so the safety backup below (and pruning old ones) can't touch it.
+        string copy = Path.Combine(Path.GetTempPath(), "notehawk-restore-" + Guid.NewGuid().ToString("N") + ".zip");
+        File.Copy(path, copy);
+        try { RestoreFrom(copy); }
+        finally { try { File.Delete(copy); } catch { } }
+    }
+
+    private static void RestoreFrom(string path)
+    {
         SectionLocks.LockAll(announce: false);
         Create("Before restoring a backup");
         string root = AppSettings.Root;
