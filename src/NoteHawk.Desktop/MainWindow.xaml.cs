@@ -60,6 +60,11 @@ public partial class MainWindow : Window
             Reminders.Due += note => ReminderPopup.Pop(note);
             Reminders.Start();
             SyncService.Start();
+            SectionLocks.Start();
+            // Daily backup: shortly after starting, then checked every hour.
+            _backupTimer = new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.ApplicationIdle, (_, _) => Backups.BackUpIfDue(), Dispatcher);
+            _backupTimer.Start();
+            Dispatcher.BeginInvoke(Backups.BackUpIfDue, DispatcherPriority.ApplicationIdle);
         };
 
         GoTo(App.StartPage ?? "home");
@@ -117,6 +122,8 @@ public partial class MainWindow : Window
     }
 
     private DateTime? _pendingDay;
+    private DispatcherTimer? _backupTimer;
+
 
     private CalendarView NewCalendar()
     {
@@ -231,6 +238,18 @@ public partial class MainWindow : Window
             if (item.Note != null) Instance?.OpenNote(item.Note);
             else if (item.Notebook != null) Instance?.OpenNotebook(item.Notebook);
             Toaster.Show($"Restored \"{name}\"");
+        });
+    }
+
+    /// <summary>"Moved 4 pages to the Trash · Undo" (one Undo puts them all back).</summary>
+    public static void UndoDeleteMany(IReadOnlyList<TrashItem> items)
+    {
+        if (items.Count == 0) return;
+        if (items.Count == 1) { UndoDelete(items[0].Note?.DisplayTitle ?? "page", items[0]); return; }
+        Toaster.Show($"Moved {items.Count} pages to the Trash", "Undo", () =>
+        {
+            NoteStore.RestoreAll(items);
+            Toaster.Show($"Restored {items.Count} pages");
         });
     }
 
@@ -515,17 +534,31 @@ public partial class MainWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        if (Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            switch (e.Key)
-            {
-                case Key.N: NewNote(); e.Handled = true; break;
-                case Key.F: OpenSearch(); e.Handled = true; break;
-                case Key.OemComma: GoTo("settings"); e.Handled = true; break;
-                case Key.J: OpenJournal(); e.Handled = true; break;
-            }
-        }
+        if (!e.Handled && Shortcuts.Match(e) is string id && RunShortcut(id)) e.Handled = true;
         base.OnPreviewKeyDown(e);
+    }
+
+    /// <summary>Does what an app-wide shortcut is for. Returns false when it doesn't apply here.</summary>
+    public bool RunShortcut(string id)
+    {
+        var notes = PageHost.Content as NotesView;
+        switch (id)
+        {
+            case "new-note": NewNote(); return true;
+            case "new-from-template": NewFromTemplate(); return true;
+            case "search": OpenSearch(); return true;
+            case "journal": OpenJournal(); return true;
+            case "calendar": GoTo("calendar", force: true); return true;
+            case "settings": GoTo("settings"); return true;
+            case "shortcuts": ShortcutsDialog.Open(); return true;
+            case "sync": if (SyncService.IsConnected) { _ = SyncService.SyncNowAsync(); Toaster.Show("Syncing…"); } else Toaster.Show("Sync isn't set up. Settings › Sync & sharing."); return true;
+            case "lock": SectionLocks.LockAll(announce: true); return true;
+            case "find": if (notes?.Current == null) return false; notes.Editor.ShowFind(); return true;
+            case "print": PrintUi.Print(notes); return true;
+            case "history": if (notes?.Current == null) return false; notes.ShowHistory(); return true;
+            case "remind": if (notes?.Current == null) return false; notes.SetReminder(); return true;
+        }
+        return false;
     }
 
     private void OnThemeChanged(object? sender, EventArgs e)

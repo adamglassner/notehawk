@@ -574,6 +574,229 @@ public static class SelfTest
             Expect(reloaded.ParentId == parent.Id, "subpages not saved");
         });
 
+        await Check("select several pages: Ctrl+click, Shift+click, Ctrl+A, delete together, one Undo", async () =>
+        {
+            var work = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var section = NoteStore.AddSection(work, "Pick test", "#7C5CFF");
+            var p1 = NoteStore.AddNote(section, "Pick A");
+            var p2 = NoteStore.AddNote(section, "Pick B");
+            var p3 = NoteStore.AddNote(section, "Pick C");
+            var p4 = NoteStore.AddNote(section, "Pick D");
+            var keep = NoteStore.AddNote(section, "Pick E (keep)");
+            Expect(NoteStore.SetParent(p3, p2), "subpage");
+            window.OpenNote(p1);
+            await Idle();
+            var view = Notes(window);
+            view.SetSort("title");
+            await Idle();
+            view.StartPicking(p1);
+            view.TogglePick(p4);
+            Expect(view.Picked.SequenceEqual(new[] { p1, p4 }), "toggle picks");
+            view.TogglePick(p4);
+            view.ClearPicks();
+            view.StartPicking(p1);
+            view.PickRange(p3);
+            Expect(view.Picked.SequenceEqual(new[] { p1, p2, p3 }), $"range picks: {string.Join(", ", view.Picked.Select(n => n.Title))}");
+            view.PickAll();
+            Expect(view.Picked.Count == 5, "select all");
+            view.TogglePick(keep);
+            view.TogglePick(p4);
+            await Idle();
+            await Shot(window, "notehawk-select-pages");
+            Expect(view.Picked.Count == 3, "picked three");
+            int before = NoteStore.Trash.Count;
+            view.DeletePicked();
+            await Idle();
+            Expect(section.Notes.Count == 2 && section.Notes.Contains(keep) && section.Notes.Contains(p4), "deleted the picked pages only");
+            Expect(NoteStore.Trash.Count == before + 3, "three pages in the Trash");
+            Expect(!view.Picking, "selection cleared after deleting");
+            NoteStore.RestoreAll(NoteStore.Trash.Where(t => t.Note == p1 || t.Note == p2 || t.Note == p3).Reverse().ToList());
+            Expect(section.Notes.Count == 5 && p3.ParentId == p2.Id, "one Undo brought them all back with their subpage");
+            view.StartPicking(null);
+            view.ClearPicks();
+            Expect(!view.Picking, "stop selecting");
+            NoteStore.DeleteSection(work, section);
+        });
+
+        // ===== 0.7.0 =====
+        await Check("password-protected sections: protect, lock, hidden everywhere, unlock, change, remove", async () =>
+        {
+            var work7 = NoteStore.Notebooks.First(b => b.Name == "Work");
+            var section = NoteStore.AddSection(work7, "Secret plans", "#D9485F");
+            NoteStore.AddNote(section, "Surprise party", "Balloons and cake for Friday");
+            NoteStore.AddNote(section, "Gift list", "Headphones");
+            await SectionLocks.ProtectAsync(section, "hunter22", "the dog's name");
+            Expect(SectionLocks.IsOpen(section) && section.Notes.Count == 2, "open after protecting");
+            NoteStore.SaveNow();
+            string json = File.ReadAllText(NoteStore.FilePath);
+            Expect(!json.Contains("Balloons") && !json.Contains("Surprise party"), "page text written unencrypted");
+            Expect(section.Notes.Count == 2, "pages gone from memory after saving");
+            SectionLocks.LockAll(announce: false);
+            Expect(SectionLocks.IsLocked(section) && section.Notes.Count == 0, "not locked");
+            Expect(!NoteStore.AllNotes.Any(x => x.Note.Title == "Surprise party"), "a locked page is still listed (search, tags, tasks)");
+            var stray = NoteStore.AddNote(section, "Stray");
+            Expect(!section.Notes.Contains(stray) && NoteStore.Locate(stray) != null, "page added to a locked section");
+            NoteStore.DeleteNote(stray);
+
+            window.OpenNote(work7.Sections[0].Notes.First());
+            await Idle();
+            var view = Notes(window);
+            view.ShowSection(section);
+            await Idle();
+            Expect(view.LockedPanel.Visibility == Visibility.Visible, "no password box on the locked section");
+            await Shot(window, "notehawk-locked-section");
+            view.LockedPanel.Type("wrong");
+            Expect(!await view.LockedPanel.TryUnlock(), "the wrong password opened it");
+            view.LockedPanel.Type("hunter22");
+            Expect(await view.LockedPanel.TryUnlock(), "the right password didn't open it");
+            await Idle();
+            Expect(section.Notes.Count == 2 && view.LockedPanel.Visibility != Visibility.Visible, "pages not back after unlocking");
+            Expect(view.Current != null && section.Notes.Contains(view.Current), "no page opened after unlocking");
+
+            var party = section.Notes.First(n => n.Title == "Surprise party");
+            PageHistory.Snapshot(party, force: true);
+            Expect(PageHistory.Versions(party.Id).Count == 0, "page history kept for a protected page");
+            var gift = section.Notes.First(n => n.Title == "Gift list");
+            int trash = NoteStore.Trash.Count;
+            NoteStore.DeleteNote(gift);
+            Expect(NoteStore.Trash.Count == trash && !section.Notes.Contains(gift), "a protected page went to the Trash");
+
+            Expect(!await SectionLocks.ChangePasswordAsync(section, "nope", "x1234"), "wrong old password accepted");
+            Expect(await SectionLocks.ChangePasswordAsync(section, "hunter22", "correct horse"), "change password");
+            SectionLocks.Lock(section);
+            Expect(!SectionLocks.Unlock(section, "hunter22") && SectionLocks.Unlock(section, "correct horse"), "new password");
+
+            SectionLocks.LockAll(announce: false);
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            var again = NoteStore.Notebooks.SelectMany(b => b.Sections).First(x => x.Id == section.Id);
+            Expect(SectionLocks.IsLocked(again) && again.Lock!.Hint == "the dog's name", "not locked after reloading");
+            Expect(SectionLocks.Unlock(again, "correct horse") && again.Notes.Any(n => n.Title == "Surprise party"), "can't open after reloading");
+            Expect(!await SectionLocks.RemovePasswordAsync(again, "wrong"), "removed with the wrong password");
+            Expect(await SectionLocks.RemovePasswordAsync(again, "correct horse") && again.Lock == null && again.Notes.Count == 1, "remove password");
+            NoteStore.SaveNow();
+            Expect(File.ReadAllText(NoteStore.FilePath).Contains("Surprise party"), "pages not stored normally after removing the password");
+            NoteStore.DeleteSection(NoteStore.BookOf(again)!, again);
+            NoteStore.Commit();
+        });
+
+        await Check("tables, code blocks, math and attachments: insert, save and reload", async () =>
+        {
+            var note = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Extras page", "Intro");
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            var table = TableUi.Insert(ed.Body, 2, 3);
+            Expect(table.Columns.Count == 3 && table.RowGroups[0].Rows.Count == 2, "table size");
+            var firstCell = (Paragraph)table.RowGroups[0].Rows[0].Cells[0].Blocks.FirstBlock;
+            firstCell.Inlines.Add(new Run("Cell text"));
+            ed.Body.CaretPosition = firstCell.ContentEnd;
+            TableUi.AddRow(ed.Body, above: false);
+            TableUi.AddColumn(ed.Body, left: false);
+            Expect(table.RowGroups[0].Rows.Count == 3 && table.Columns.Count == 4, $"rows/columns after adding: {table.RowGroups[0].Rows.Count}×{table.Columns.Count}");
+            Expect(TableUi.Tab(ed.Body, back: false), "Tab to the next cell");
+
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            ed.InsertCode("C#");
+            ed.Body.CaretPosition.InsertTextInRun("var answer = 42;");
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            MathRender.Insert(ed.Body, @"x^2 + \frac{1}{2}");
+            string file = Path.Combine(work, "budget.csv");
+            File.WriteAllText(file, "month,amount\nJan,120\n");
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            Expect(ed.AttachFiles([file]) == 1, "attach a file");
+            await Idle();
+            await Shot(window, "notehawk-tables-code-math");
+            ed.Flush();
+            NoteStore.SaveNow();
+            Expect(note.Xaml.Contains("Cell text") && note.Xaml.Contains("code:C#") && note.Xaml.Contains("math:") && note.Xaml.Contains("attach:"), "something wasn't saved");
+            Expect(!note.Xaml.Contains("codehead"), "code block header saved into the page");
+            Expect(note.Text.Contains("budget.csv") && note.Text.Contains("frac"), "attachment and equation not searchable");
+            var stored = Attachments.NamesIn(note.Xaml).Single();
+            Expect(File.Exists(Attachments.PathOf(stored)), "attachment file not kept");
+            var doc = NoteEditor.LoadDocument(note.Xaml);
+            Expect(Embeds.Holders(doc).Count() >= 2 && Embeds.CodeSections(doc.Blocks).Any(), "not rebuilt on reload");
+            ImageStore.CleanUnused(TimeSpan.Zero);
+            Expect(File.Exists(Attachments.PathOf(stored)), "clean-up removed an attachment in use");
+        });
+
+        await Check("find and replace in a page", async () =>
+        {
+            var note = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Find page", "The cat sat. The Cat ran. A category.");
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            ed.ShowFind();
+            ed.Find.FindBox.Text = "cat";
+            Expect(ed.Find.Matches().Count == 3, $"matches: {ed.Find.Matches().Count}");
+            ed.Find.ReplaceBox.Text = "dog";
+            await Shot(window, "notehawk-find-replace");
+            int n = ed.Find.ReplaceAll();
+            ed.Flush();
+            Expect(n == 3 && note.Text.Contains("The dog sat") && note.Text.Contains("dogegory"), $"replaced {n}: {note.Text}");
+            ed.Find.Close();
+        });
+
+        await Check("print: preview with page numbers", async () =>
+        {
+            var pages = NoteStore.AllNotes.Select(x => x.Note).Take(4).ToList();
+            var (fixedDoc, xps, stream) = PrintUi.Render(pages, "Self-test", PrintUi.Letter);
+            try { Expect(fixedDoc.References.Count > 0 && fixedDoc.DocumentPaginator.PageCount >= pages.Count, "no printed pages"); }
+            finally { xps.Close(); stream.Dispose(); }
+            await Idle();
+        });
+
+        await Check("backups: make one, restore it", async () =>
+        {
+            var marker = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Before the backup");
+            NoteStore.SaveNow();
+            string path = Backups.Create("Self-test");
+            Expect(File.Exists(path) && Backups.List().Any(b => b.Path == path), "backup not listed");
+            Expect(Backups.Read(path)!.Pages == NoteStore.AllNotes.Count(), "page count in the backup");
+            NoteStore.DeleteNote(marker);
+            Backups.Restore(path);
+            Expect(NoteStore.AllNotes.Any(x => x.Note.Title == "Before the backup"), "restore didn't bring the page back");
+            Expect(Backups.List().Any(b => b.Note == "Before restoring a backup"), "no safety backup before restoring");
+            window.GoTo("settings", force: true);
+            await Idle();
+            await Shot(window, "notehawk-settings-0.7");
+        });
+
+        await Check("keyboard shortcuts: change one, conflicts, reset", async () =>
+        {
+            Expect(Shortcuts.KeysFor("journal") == "Ctrl+Shift+J", "journal default");
+            Expect(Shortcuts.UsedBy("Ctrl+N", "journal")?.Id == "new-note", "conflict not found");
+            Shortcuts.Set("journal", "Ctrl+Alt+J");
+            Expect(Shortcuts.KeysFor("journal") == "Ctrl+Alt+J" && Shortcuts.Parse("Ctrl+Alt+J") != null, "change");
+            Shortcuts.ResetAll();
+            Expect(Shortcuts.KeysFor("journal") == "Ctrl+Shift+J", "reset");
+            var d = new ShortcutsDialog();
+            d.Show();
+            await Idle();
+            d.Close();
+        });
+
+        await Check("page style and spelling dictionary", async () =>
+        {
+            App.Settings.EditorFont = "Georgia";
+            App.Settings.EditorFontSize = 17;
+            App.Settings.PagePaper = "lined";
+            NoteEditor.RaisePageStyleChanged();
+            var note = NoteStore.AllNotes.First().Note;
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            Expect(ed.Body.FontFamily.Source == "Georgia" && ed.Body.FontSize == 17, "page style not applied");
+            await Shot(window, "notehawk-page-style-lined");
+            ed.AddWord("Bytehawk");
+            Expect(File.ReadAllText(Path.Combine(AppSettings.Root, "dictionary.lex")).Contains("Bytehawk"), "word not added to the dictionary");
+            App.Settings.EditorFont = "Segoe UI";
+            App.Settings.EditorFontSize = 15;
+            App.Settings.PagePaper = "plain";
+            NoteEditor.RaisePageStyleChanged();
+        });
+
         await Check("favorites", async () =>
         {
             var work = NoteStore.Notebooks.First(b => b.Name == "Work");
@@ -1112,6 +1335,42 @@ public static class SelfTest
                 NoteStore.SaveNow();
                 await SyncService.SyncNowAsync();
                 Expect(await other.FileExistsAsync("images/" + picture), "picture not uploaded");
+            });
+
+            await Check("sync: a password-protected section goes up only encrypted", async () =>
+            {
+                var personal = NoteStore.Notebooks.First(b => b.Name == "Personal");
+                var section = NoteStore.AddSection(personal, "Diary", "#D9485F");
+                var page = NoteStore.AddNote(section, "Dear diary", "Today I wrote a sync test");
+                NoteStore.SaveNow();
+                await SyncService.SyncNowAsync();
+                await SectionLocks.ProtectAsync(section, "diary-pass");
+                await SyncService.SyncNowAsync();
+                using var other = new NoteHawk.Sync.SyncApiClient(server);
+                var signed = await NoteHawk.Sync.SyncAccount.LoginAsync(other, me, password, new NoteHawk.Sync.DeviceInfo("CI-OTHER", "Windows", "0.7.0"));
+                var changes = new List<NoteHawk.Sync.Change>();
+                long since = 0;
+                while (true)
+                {
+                    var r = await other.ChangesAsync(since);
+                    changes.AddRange(r.Changes);
+                    since = r.Latest;
+                    if (!r.More) break;
+                }
+                var pageRec = changes.LastOrDefault(c => c.Collection == "notes" && c.Id == page.Id.ToString("N"));
+                Expect(pageRec?.Deleted == true, "the page's plain copy is still on the server");
+                var secRec = changes.Last(c => c.Collection == "sections" && c.Id == section.Id.ToString("N"));
+                string secJson = NoteHawk.Sync.SyncAccount.OpenRecord(signed.DataKey, "sections", secRec.Id, secRec.Payload!);
+                Expect(!secJson.Contains("Dear diary") && !secJson.Contains("sync test"), "page text inside the section record");
+                // Another PC gets the section locked, and the password opens it there.
+                var dto = System.Text.Json.JsonSerializer.Deserialize<Section>(secJson)!;
+                var copy = new Section { Id = section.Id, Name = dto.Name };
+                SectionLocks.ApplyRemote(copy, dto.Lock);
+                Expect(copy.Notes.Count == 0 && copy.Lock != null, "not locked on the other PC");
+                Expect(await SectionLocks.CheckAsync(copy, "diary-pass"), "password doesn't open the synced lock");
+                SectionLocks.LockAll(announce: false);
+                NoteStore.DeleteSection(personal, NoteStore.Notebooks.SelectMany(b => b.Sections).First(x => x.Id == section.Id));
+                await SyncService.SyncNowAsync();
             });
 
             await Check("sharing: share a notebook, the other person accepts, edits come back", async () =>

@@ -95,7 +95,7 @@ public static class Protocol
     public const int Version = 1;
     public const int MaxPushBatch = 500;
     public const int MaxPullBatch = 1000;
-    public const long MaxFileBytes = 50L * 1024 * 1024;
+    public const long MaxFileBytes = 110L * 1024 * 1024; // attachments up to 100 MB, sealed
     public const int MaxPayloadChars = 2_000_000;
     public const int MaxSpaceMembers = 50;
 

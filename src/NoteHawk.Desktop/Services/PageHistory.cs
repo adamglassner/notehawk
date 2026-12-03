@@ -59,6 +59,7 @@ public static class PageHistory
     /// are fine: <paramref name="force"/> keeps even a page with no text).</summary>
     public static void Snapshot(Note note, bool force = false)
     {
+        if (InProtectedSection(note)) return; // history is plain text; protected pages keep none
         if (!force && note.Text.Trim().Length == 0 && note.Title.Trim().Length == 0) return;
         try
         {
@@ -80,6 +81,8 @@ public static class PageHistory
             // History is a safety net; never get in the way of typing.
         }
     }
+
+    private static bool InProtectedSection(Note note) => NoteStore.Locate(note)?.Section.Lock != null;
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
@@ -103,14 +106,17 @@ public static class PageHistory
     }
 
     /// <summary>Picture names used by any saved version (so cleaning up pictures keeps them).</summary>
-    public static IEnumerable<string> AllImageNames()
+    public static IEnumerable<string> AllImageNames() => AllXaml().SelectMany(ImageStore.NamesIn);
+
+    /// <summary>The text of every history file (for finding the pictures and attachments versions use).</summary>
+    public static IEnumerable<string> AllXaml()
     {
         if (!Directory.Exists(Folder)) yield break;
         foreach (var f in Directory.GetFiles(Folder, "*.json"))
         {
             string text;
             try { text = File.ReadAllText(f); } catch { continue; }
-            foreach (var n in ImageStore.NamesIn(text)) yield return n;
+            yield return text;
         }
     }
 }

@@ -63,6 +63,7 @@ public static class TemplateStore
     public static Note NewPage(Section section, NoteTemplate template, DateTime? day = null)
     {
         var when = day ?? DateTime.Today;
+        section = NoteStore.Writable(section);
         var note = new Note
         {
             Title = Fill(template.Title, when),

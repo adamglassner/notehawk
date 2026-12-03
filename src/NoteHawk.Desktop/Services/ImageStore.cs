@@ -52,17 +52,26 @@ public static class ImageStore
 
     public static string PathOf(string name) => Path.Combine(Folder, Path.GetFileName(name));
 
+    /// <summary>The picture's bytes, or null.</summary>
+    public static byte[]? Bytes(string name)
+    {
+        try { return File.Exists(PathOf(name)) ? File.ReadAllBytes(PathOf(name)) : null; }
+        catch { return null; }
+    }
+
+    public static void ClearCache() => Cache.Clear();
+
     public static BitmapImage? Load(string name)
     {
         if (Cache.TryGetValue(name, out var cached)) return cached;
-        string path = PathOf(name);
-        if (!File.Exists(path)) return null;
+        var bytes = Bytes(name);
+        if (bytes == null) return null;
         try
         {
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad; // don't keep the file locked
-            bmp.UriSource = new Uri(path);
+            bmp.StreamSource = new MemoryStream(bytes);
             bmp.EndInit();
             bmp.Freeze();
             Cache[name] = bmp;
@@ -130,13 +139,22 @@ public static class ImageStore
     {
         try
         {
-            if (!Directory.Exists(Folder)) return 0;
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var x in NoteStore.AllNotes) used.UnionWith(NamesIn(x.Note.Xaml));
-            foreach (var n in NoteStore.Trash.SelectMany(t => t.Pages)) used.UnionWith(NamesIn(n.Xaml));
-            foreach (var t in NoteStore.MyTemplates) used.UnionWith(NamesIn(t.Xaml));
-            used.UnionWith(PageHistory.AllImageNames());
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var xamls = NoteStore.AllNotes.Select(x => x.Note.Xaml)
+                .Concat(NoteStore.Trash.SelectMany(t => t.Pages).Select(n => n.Xaml))
+                .Concat(NoteStore.MyTemplates.Select(t => t.Xaml))
+                .Concat(PageHistory.AllXaml());
+            foreach (var x in xamls) { used.UnionWith(NamesIn(x)); files.UnionWith(Attachments.NamesIn(x)); }
+            // Pages in locked sections aren't readable now, but their sections list what they use.
+            foreach (var f in SectionLocks.LockedFiles())
+            {
+                if (f.StartsWith("images/")) used.Add(f[7..]);
+                else if (f.StartsWith("attachments/")) files.Add(f[12..]);
+            }
             var age = minAge ?? TimeSpan.FromMinutes(10);
+            Attachments.CleanUnused(files, age);
+            if (!Directory.Exists(Folder)) return 0;
             int removed = 0;
             foreach (var file in Directory.GetFiles(Folder))
             {

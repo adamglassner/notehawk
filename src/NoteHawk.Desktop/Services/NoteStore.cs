@@ -41,6 +41,7 @@ public static class NoteStore
         Notebooks = data?.Notebooks ?? [];
         SavedSearches = data?.SavedSearches ?? [];
         Trash = data?.Trash ?? [];
+        SectionLocks.AfterLoad();
         MyTemplates = data?.Templates ?? [];
         if (Notebooks.Count == 0 && !File.Exists(FilePath))
         {
@@ -61,6 +62,15 @@ public static class NoteStore
     /// <summary>Fixes anything that could confuse the app: subpages whose parent is gone, groups that were never listed.</summary>
     private static void Repair()
     {
+        // 0.7: the Welcome page used to say sync was coming later; it's here now.
+        const string oldSync = "Notes are saved on this PC only. Sync through your own NoteHawk Server is coming later.";
+        const string newSync = "Notes save on this PC automatically. To keep them the same on every PC and share notebooks, connect your own NoteHawk Server in Settings › Sync &amp; sharing.";
+        foreach (var n in Notebooks.SelectMany(b => b.Sections).SelectMany(x => x.Notes).Where(n => n.Text.Contains(oldSync)))
+        {
+            n.Xaml = n.Xaml.Replace(oldSync, newSync);
+            n.Text = n.Text.Replace(oldSync, newSync.Replace("&amp;", "&"));
+        }
+
         foreach (var b in Notebooks)
         {
             foreach (var s in b.Sections)
@@ -111,7 +121,9 @@ public static class NoteStore
         try
         {
             Directory.CreateDirectory(AppSettings.Root);
-            string json = JsonSerializer.Serialize(new StoreFile { Version = 3, Notebooks = Notebooks, SavedSearches = SavedSearches, Trash = Trash, Templates = MyTemplates }, Json);
+            // Password-protected sections are written encrypted only.
+            string json = "";
+            SectionLocks.WithPagesHidden(() => json = JsonSerializer.Serialize(new StoreFile { Version = 3, Notebooks = Notebooks, SavedSearches = SavedSearches, Trash = Trash, Templates = MyTemplates }, Json));
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, json);
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
@@ -186,6 +198,7 @@ public static class NoteStore
     public static void DeleteNotebook(Notebook book)
     {
         Deleting?.Invoke(book.Sections.SelectMany(x => x.Notes).ToList());
+        foreach (var s in book.Sections) SectionLocks.Close(s);
         Notebooks.Remove(book);
         if (book.Role is "" or "owner")
             Trash.Insert(0, new TrashItem { Kind = "notebook", Notebook = book, BookId = book.Id, BookName = book.Name, BookColor = book.Color });
@@ -213,6 +226,7 @@ public static class NoteStore
     public static void DeleteSection(Notebook book, Section section)
     {
         Deleting?.Invoke(section.Notes.ToList());
+        SectionLocks.Close(section);
         book.Sections.Remove(section);
         Trash.Insert(0, new TrashItem
         {
@@ -234,12 +248,17 @@ public static class NoteStore
     public static (Notebook Book, Section Section) DefaultSection()
     {
         var book = ActiveNotebooks.FirstOrDefault() ?? AddNotebook("My notebook", StarterContent.Palette[0]);
-        if (book.Sections.Count == 0) AddSection(book, "Quick notes", book.Color);
-        return (book, book.Sections[0]);
+        // Not a locked section: its pages can't be added to until it's opened.
+        var section = book.Sections.FirstOrDefault(s => !SectionLocks.IsLocked(s)) ?? AddSection(book, "Quick notes", book.Color);
+        return (book, section);
     }
+
+    /// <summary>The section itself, or (when it's a locked password-protected section) the default section instead.</summary>
+    public static Section Writable(Section section) => SectionLocks.IsLocked(section) ? DefaultSection().Section : section;
 
     public static Note AddNote(Section section, string title = "", string text = "")
     {
+        section = Writable(section);
         var note = new Note { Title = title };
         if (text.Length > 0)
         {
@@ -274,21 +293,42 @@ public static class NoteStore
     }
 
     /// <summary>Moves a page to the Trash. Its subpages move up a level rather than going with it.</summary>
-    public static void DeleteNote(Note note)
+    public static void DeleteNote(Note note) => DeleteNotes([note]);
+
+    /// <summary>Moves several pages to the Trash at once (one save). Subpages that aren't being deleted move up a
+    /// level. Returns the Trash entries, newest first, for Undo.</summary>
+    public static List<TrashItem> DeleteNotes(IReadOnlyList<Note> notes)
     {
-        Deleting?.Invoke([note]);
-        if (Locate(note) is { } where)
+        var items = new List<TrashItem>();
+        var found = notes.Distinct().Where(n => Locate(n) != null).ToList();
+        if (found.Count == 0) return items;
+        Deleting?.Invoke(found);
+        foreach (var note in found)
         {
-            foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id)) child.ParentId = note.ParentId;
+            if (Locate(note) is not { } where) continue;
+            // Subpages that stay behind move up a level; ones being deleted too keep their parent, so Undo rebuilds the tree.
+            if (where.Section.Lock != null)
+            {
+                // Pages in a password-protected section don't go to the Trash (it isn't encrypted): they're gone.
+                foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id && !found.Contains(n))) child.ParentId = note.ParentId;
+                where.Section.Notes.Remove(note);
+                continue;
+            }
+            Guid? up = note.ParentId;
+            while (up is Guid u && found.FirstOrDefault(f => f.Id == u) is { } gone) up = gone.ParentId;
+            foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id && !found.Contains(n))) child.ParentId = up;
             where.Section.Notes.Remove(note);
             PageHistory.Snapshot(note, force: true);
-            Trash.Insert(0, new TrashItem
+            var item = new TrashItem
             {
                 Kind = "page", Note = note, BookId = where.Book.Id, BookName = where.Book.Name, BookColor = where.Book.Color,
                 SectionId = where.Section.Id, SectionName = where.Section.Name, SectionGroup = where.Section.Group,
-            });
+            };
+            Trash.Insert(0, item);
+            items.Add(item);
         }
         Commit();
+        return items;
     }
 
     // ----- Trash -----
@@ -296,6 +336,21 @@ public static class NoteStore
     /// <summary>Puts something back where it was. Returns the notebook it went back into (the original one, or a new
     /// one when the original is gone).</summary>
     public static Notebook Restore(TrashItem item)
+    {
+        var book = RestoreCore(item);
+        Commit();
+        return book;
+    }
+
+    /// <summary>Puts several things back at once (one save), in the order they were deleted so parents come back
+    /// before their subpages.</summary>
+    public static void RestoreAll(IEnumerable<TrashItem> items)
+    {
+        foreach (var item in items.Where(Trash.Contains).ToList()) RestoreCore(item);
+        Commit();
+    }
+
+    private static Notebook RestoreCore(TrashItem item)
     {
         Trash.Remove(item);
         Notebook book;
@@ -330,7 +385,6 @@ public static class NoteStore
                 home.Notes.Add(note);
                 break;
         }
-        Commit();
         return book;
     }
 
@@ -597,6 +651,7 @@ public static class NoteStore
         foreach (var section in book.Sections.Where(s => InGroup(s.Group, path)).ToList())
         {
             Deleting?.Invoke(section.Notes.ToList());
+            SectionLocks.Close(section);
             book.Sections.Remove(section);
             Trash.Insert(0, new TrashItem
             {

@@ -47,6 +47,28 @@ public sealed class Section
     /// <summary>New pages in this section start from this template (null = blank page).</summary>
     public Guid? DefaultTemplate { get; set; }
     public DateTime Changed { get; set; } = DateTime.Now;
+    /// <summary>Set when the section is password protected (0.7): its pages live encrypted in here, and
+    /// <see cref="Notes"/> is empty until the password is typed.</summary>
+    public SectionLock? Lock { get; set; }
+}
+
+/// <summary>
+/// A password-protected section. A random section key encrypts the pages (AES-256-GCM); the password, stretched with
+/// PBKDF2-SHA256, encrypts that key. Changing the password only re-wraps the key.
+/// </summary>
+public sealed class SectionLock
+{
+    public byte[] Salt { get; set; } = [];
+    public int Iterations { get; set; } = 600_000;
+    /// <summary>The section key, encrypted with the password's key.</summary>
+    public byte[] WrappedKey { get; set; } = [];
+    /// <summary>The section's pages (JSON), encrypted with the section key.</summary>
+    public byte[] Blob { get; set; } = [];
+    /// <summary>Pictures ("images/…") and attached files ("attachments/…") the pages use, so they're kept and synced
+    /// while the section is locked. These files themselves aren't encrypted.</summary>
+    public List<string> Files { get; set; } = [];
+    /// <summary>Optional reminder shown on the locked section.</summary>
+    public string Hint { get; set; } = "";
 }
 
 /// <summary>One page/note. The body is a WPF FlowDocument saved as XAML, plus its plain text for search,

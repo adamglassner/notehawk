@@ -154,14 +154,14 @@ public static class ModuleCatalog
     {
         Key = "settings", Title = "Settings", Glyph = Ic.Settings, IsComingSoon = false,
         Tagline = "Appearance, sync, security and import.",
-        Description = "Choose light or dark mode, connect to your own NoteHawk Server, lock NoteHawk with a PIN or password, and bring in notes from Evernote and OneNote.",
+        Description = "Choose light or dark mode and how pages look, connect to your own NoteHawk Server, password-protect sections, back up, change keyboard shortcuts, and bring in notes from Evernote and OneNote.",
         PrimaryAction = "Save",
         Columns = ["Setting", "Value"],
         Features =
         [
             "Light, dark or match Windows",
             "NoteHawk Server sync (self-hosted)",
-            "PIN or password lock with encrypted notes",
+            "Password-protected sections",
             "Import from Evernote (.enex)",
             "Import from OneNote",
             "Backups and export",

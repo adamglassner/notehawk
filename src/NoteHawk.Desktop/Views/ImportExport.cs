@@ -130,6 +130,7 @@ public static class ExportUi
     [
         NotesView.Item(Ic.Document, $"Export {what} as Word…", () => Run(notes(), fileName, pdf: false)),
         NotesView.Item(Ic.Pdf, $"Export {what} as PDF…", () => Run(notes(), fileName, pdf: true)),
+        NotesView.Item(Ic.Print, $"Print {what}…", () => PrintUi.Preview(notes(), fileName)),
     ];
 
     public static void Run(IReadOnlyList<Note> notes, string fileName, bool pdf)

@@ -137,12 +137,16 @@ public sealed class DeletePageDialog : DialogShell
     private readonly CheckBox _tasks;
     public bool DeleteTasks => _tasks.IsChecked == true;
 
-    public DeletePageDialog(Note note, int linked)
-        : base("Move page to Trash?", "", allowDelete: false, "Move to Trash", width: 480)
+    public DeletePageDialog(Note note, int linked) : this([note], linked) { }
+
+    public DeletePageDialog(IReadOnlyList<Note> notes, int linked)
+        : base(notes.Count == 1 ? "Move page to Trash?" : $"Move {notes.Count} pages to Trash?", "", allowDelete: false, "Move to Trash", width: 480)
     {
         UseDangerTone();
-        Body.Children.Add(new TextBlock { Text = $"\"{note.DisplayTitle}\" will move to the Trash. You can restore it from there.", TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 0, 0, 12) });
-        _tasks = new CheckBox { Content = linked == 1 ? "Also delete its linked task in TaskHawk" : $"Also delete its {linked} linked tasks in TaskHawk", Margin = new Thickness(0, 0, 0, 10) };
+        string what = notes.Count == 1 ? $"\"{notes[0].DisplayTitle}\" will move to the Trash. You can restore it from there."
+            : $"These {notes.Count} pages will move to the Trash. You can restore them from there.";
+        Body.Children.Add(new TextBlock { Text = what, TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 0, 0, 12) });
+        _tasks = new CheckBox { Content = notes.Count > 1 ? (linked == 1 ? "Also delete the linked task in TaskHawk" : $"Also delete their {linked} linked tasks in TaskHawk") : linked == 1 ? "Also delete its linked task in TaskHawk" : $"Also delete its {linked} linked tasks in TaskHawk", Margin = new Thickness(0, 0, 0, 10) };
         Body.Children.Add(_tasks);
         Body.Children.Add(new TextBlock { Text = "Leave it unticked to keep the tasks in TaskHawk.", FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) }
             .Also(t => t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted")));

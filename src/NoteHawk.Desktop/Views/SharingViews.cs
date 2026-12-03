@@ -309,8 +309,8 @@ public sealed class RecoveryKeyDialog : DialogShell
 {
     private readonly CheckBox _saved = new() { Content = "I saved my recovery key somewhere safe", Margin = new Thickness(0, 6, 0, 6) };
 
-    public RecoveryKeyDialog(string key)
-        : base("Save your recovery key", "If you forget your password, this key is the only way back in. The server can't reset it, because it can't read your notes.", allowDelete: false, "Done", width: 520)
+    public RecoveryKeyDialog(string key, string? why = null)
+        : base("Save your recovery key", why ?? "If you forget your password, this key is the only way back in. The server can't reset it, because it can't read your notes.", allowDelete: false, "Done", width: 520)
     {
         HeaderGlyph = Ic.Key;
         var box = new TextBox { Text = key, IsReadOnly = true, FontSize = 18, FontFamily = new System.Windows.Media.FontFamily("Consolas"), Padding = new Thickness(12, 10, 12, 10), HorizontalContentAlignment = HorizontalAlignment.Center };

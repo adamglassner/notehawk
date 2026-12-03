@@ -68,6 +68,31 @@ public sealed class AppSettings
     /// <summary>Linked tasks to delete or let go of, waiting for TaskHawk (link id → delete the task?).</summary>
     public Dictionary<string, bool> TaskHawkPending { get; set; } = [];
 
+    // ----- Page style (0.7) -----
+    public string EditorFont { get; set; } = "Segoe UI";
+    public double EditorFontSize { get; set; } = 15;
+    /// <summary>compact, normal or relaxed.</summary>
+    public string LineSpacing { get; set; } = "normal";
+    /// <summary>normal, wide or full.</summary>
+    public string PageWidth { get; set; } = "normal";
+    /// <summary>plain, lined or grid (like OneNote's rule lines).</summary>
+    public string PagePaper { get; set; } = "plain";
+    public bool SpellCheck { get; set; } = true;
+
+    // ----- Keyboard shortcuts (0.7): shortcut id → keys, only for the ones you changed -----
+    public Dictionary<string, string> Shortcuts { get; set; } = [];
+
+    // ----- Backups (0.7) -----
+    public bool AutoBackup { get; set; } = true;
+    public int BackupsToKeep { get; set; } = 14;
+    public DateTime? LastBackup { get; set; }
+
+    // ----- Password-protected sections (0.7, like OneNote) -----
+    /// <summary>Lock protected sections after this many minutes without working in them (0 = only when I lock them).</summary>
+    public int SectionLockMinutes { get; set; } = 10;
+    /// <summary>Lock a protected section as soon as I go to another section.</summary>
+    public bool LockOnLeave { get; set; }
+
     /// <summary>Days things stay in the Trash before they are deleted for good (0 = keep until I empty it).</summary>
     public int TrashDays { get; set; } = 30;
 

@@ -73,12 +73,14 @@ public sealed partial class NoteEditor
     {
         var menu = Body.ContextMenu ??= new ContextMenu();
         menu.Items.Clear();
+        AddSpellingItems(menu);
         foreach (var (glyph, label, cmd) in new[] { (Ic.Export, "Cut", ApplicationCommands.Cut), (Ic.Document, "Copy", ApplicationCommands.Copy), (Ic.Template, "Paste", ApplicationCommands.Paste) })
         {
             var mi = NotesView.Item(glyph, label, () => cmd.Execute(null, Body));
             mi.IsEnabled = cmd.CanExecute(null, Body);
             menu.Items.Add(mi);
         }
+        AddExtraItems(menu);
         var p = ParagraphAt(Mouse.GetPosition(Body)) ?? Body.CaretPosition.Paragraph;
         if (Note != null && TaskHawkLink.On && p != null && TaskHawkLink.Items(ParagraphsWithFolded()).FirstOrDefault(i => i.Paragraph == p) is { } item)
         {
