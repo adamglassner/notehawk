@@ -475,11 +475,31 @@ public static class MathRender
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(Draw(sc.Base, size));
-        var scripts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(1, 0, 0, 0) };
         double small = Math.Max(9, size * 0.68);
-        scripts.Children.Add(sc.Sup != null ? Draw(sc.Sup, small).Also(e => e.HorizontalAlignment = HorizontalAlignment.Left) : new Border { Height = small * 0.8 });
-        scripts.Children.Add(new Border { Height = size * 0.25 });
-        scripts.Children.Add(sc.Sub != null ? Draw(sc.Sub, small).Also(e => e.HorizontalAlignment = HorizontalAlignment.Left) : new Border { Height = small * 0.8 });
+        var scripts = new StackPanel { Margin = new Thickness(1, 0, 0, 0) };
+        if (sc.Sup != null && sc.Sub != null)
+        {
+            // Both: stacked beside the base, centered on it.
+            scripts.VerticalAlignment = VerticalAlignment.Center;
+            scripts.Children.Add(Draw(sc.Sup, small).Also(e => e.HorizontalAlignment = HorizontalAlignment.Left));
+            scripts.Children.Add(new Border { Height = size * 0.15 });
+            scripts.Children.Add(Draw(sc.Sub, small).Also(e => e.HorizontalAlignment = HorizontalAlignment.Left));
+        }
+        else if (sc.Sup != null)
+        {
+            // Raised: its middle level with the top of the base letters.
+            scripts.VerticalAlignment = VerticalAlignment.Top;
+            scripts.Margin = new Thickness(1, -size * 0.12, 0, 0);
+            scripts.Children.Add(Draw(sc.Sup, small));
+            grid.Margin = new Thickness(0, size * 0.12, 0, 0);
+        }
+        else if (sc.Sub != null)
+        {
+            scripts.VerticalAlignment = VerticalAlignment.Bottom;
+            scripts.Margin = new Thickness(1, 0, 0, -size * 0.18);
+            scripts.Children.Add(Draw(sc.Sub, small));
+            grid.Margin = new Thickness(0, 0, 0, size * 0.18);
+        }
         Grid.SetColumn(scripts, 1);
         grid.Children.Add(scripts);
         return grid;
@@ -496,9 +516,10 @@ public static class MathRender
     {
         double inner = Math.Max(10, size * 0.82);
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0) };
-        panel.Children.Add(Draw(f.Num, inner).Also(e => e.HorizontalAlignment = HorizontalAlignment.Center));
-        panel.Children.Add(Rule(1));
-        panel.Children.Add(Draw(f.Den, inner).Also(e => e.HorizontalAlignment = HorizontalAlignment.Center));
+        // The bar reaches a little past the wider of the two parts.
+        panel.Children.Add(Draw(f.Num, inner).Also(e => { e.HorizontalAlignment = HorizontalAlignment.Center; e.Margin = new Thickness(4, 0, 4, 0); }));
+        panel.Children.Add(Rule(Math.Max(1, size / 16)).Also(r => r.Margin = new Thickness(0, 1, 0, 2)));
+        panel.Children.Add(Draw(f.Den, inner).Also(e => { e.HorizontalAlignment = HorizontalAlignment.Center; e.Margin = new Thickness(4, 0, 4, 0); }));
         return panel;
     }
 

@@ -214,12 +214,25 @@ public sealed partial class NoteEditor
 
     private static string DictionaryPath => Path.Combine(AppSettings.Root, "dictionary.lex");
 
+    /// <summary>Bytehawk's own names, so they're never marked as misspelled.</summary>
+    private static string BuiltInWords
+    {
+        get
+        {
+            string path = Path.Combine(Path.GetTempPath(), "notehawk-words.lex");
+            if (!File.Exists(path))
+                File.WriteAllText(path, string.Join("\n", "NoteHawk", "Bytehawk", "TaskHawk", "Hawkline", "DawnHawk", "BoardHawk", "LedgerHawk", "CastHawk", "DiscHawk", "SafeHawk", "GuardHawk", "Evernote", "OneNote", "enex"));
+            return path;
+        }
+    }
+
     private void LoadDictionary()
     {
         try
         {
             var list = SpellCheck.GetCustomDictionaries(Body);
             list.Clear();
+            list.Add(new Uri(BuiltInWords));
             if (File.Exists(DictionaryPath)) list.Add(new Uri(DictionaryPath));
         }
         catch { /* spell check still works without your words */ }
