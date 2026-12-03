@@ -29,6 +29,9 @@ public sealed class NotesView : UserControl
     private readonly TextBlock _crumbs = Ui.Text("", muted: true, size: 12.5);
     private readonly Button _pin = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32 };
     private readonly Button _star = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32 };
+    private readonly Button _bell = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32 };
+    private readonly Button _history = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32, ToolTip = "Page history" };
+    private readonly Button _share = new() { Style = Ui.S("PrimaryButton"), Margin = new Thickness(8, 0, 6, 0), Padding = new Thickness(14, 7, 14, 7) };
     private readonly Button _notebookButton = new() { Style = Ui.S("BaseButton"), Padding = new Thickness(8, 6, 10, 6), Margin = new Thickness(0, 0, 14, 8), ToolTip = "Switch notebook" };
     private readonly Dictionary<Note, Border> _cards = [];
 
@@ -89,6 +92,7 @@ public sealed class NotesView : UserControl
         Section = section;
         GroupPath = group ?? section?.Group ?? "";
         _filter.Text = "";
+        Editor.ReadOnly = book?.ReadOnly == true;
         BuildTabs();
         BuildList();
         Editor.Show(note ?? Visible().FirstOrDefault());
@@ -123,7 +127,9 @@ public sealed class NotesView : UserControl
                 : NoteStore.DefaultSection();
             Open(b, s, null);
         }
-        var note = NoteStore.AddNote(Section!);
+        if (Book?.ReadOnly == true) { Toaster.Show($"{Book.Name} is view-only. Ask {Book.SharedBy} for edit access to add pages."); return Editor.Note ?? Section!.Notes.FirstOrDefault() ?? new Note(); }
+        var template = Section!.DefaultTemplate is Guid tid ? TemplateStore.Find(tid) : null;
+        var note = template != null ? TemplateStore.NewPage(Section!, template) : NoteStore.AddNote(Section!);
         if (parent != null && Section!.Notes.Contains(parent))
         {
             if (parent.Collapsed) parent.Collapsed = false;
@@ -133,6 +139,55 @@ public sealed class NotesView : UserControl
         ShowNote(note);
         if (!SelfTest.IsRunning) Dispatcher.BeginInvoke(() => Editor.TitleBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
         return note;
+    }
+
+    /// <summary>A new page in the open section, filled in from a template.</summary>
+    public Note NewPageFromTemplate(NoteTemplate template, DateTime? day = null)
+    {
+        if (Book == null || Section == null || Book.ReadOnly)
+        {
+            var (b, s) = NoteStore.DefaultSection();
+            Open(b, s, null);
+        }
+        var note = TemplateStore.NewPage(Section!, template, day);
+        ShowNote(note);
+        return note;
+    }
+
+    /// <summary>Lets the user pick a template, then makes a page from it.</summary>
+    public void NewPageFromTemplatePicker()
+    {
+        if (TemplatePicker.Pick("New page from a template", "Use template") is { } t) NewPageFromTemplate(t);
+    }
+
+    private void ChooseDefaultTemplate(Section section)
+    {
+        var current = section.DefaultTemplate is Guid id ? TemplateStore.Find(id) : null;
+        var picked = TemplatePicker.Pick($"Default template for {section.Name}", "Use for new pages", allowBlank: true, selected: current);
+        if (picked == null) return;
+        NoteStore.SetDefaultTemplate(section, picked == TemplatePicker.Blank ? null : picked.Id);
+        Toaster.Show(picked == TemplatePicker.Blank ? $"New pages in {section.Name} start blank" : $"New pages in {section.Name} start from {picked.Name}");
+    }
+
+    private void ShowHistory()
+    {
+        if (Current is not Note note) return;
+        if (PageHistoryDialog.Run(note)) Editor.Show(note);
+    }
+
+    private void SetReminder()
+    {
+        if (Current is not Note note) return;
+        Editor.Flush();
+        ReminderDialog.Run(note);
+        UpdateHeader();
+    }
+
+    private void SaveAsTemplate()
+    {
+        if (Current is not Note note) return;
+        Editor.Flush();
+        TemplateUi.SaveFromPage(note);
     }
 
     private void AddSection()
@@ -181,7 +236,7 @@ public sealed class NotesView : UserControl
         if (Book == null) return;
         var sections = Book.Sections.Where(s => NoteStore.InGroup(s.Group, path)).ToList();
         int pages = sections.Sum(s => s.Notes.Count);
-        if (!Prompts.Confirm("Delete section group?", $"\"{NoteStore.GroupName(path)}\" with {sections.Count} section{(sections.Count == 1 ? "" : "s")} and {pages} page{(pages == 1 ? "" : "s")} will be deleted for good. To keep what's inside, choose Ungroup instead.", "Delete group")) return;
+        if (!Prompts.Confirm("Delete section group?", $"\"{NoteStore.GroupName(path)}\" with {sections.Count} section{(sections.Count == 1 ? "" : "s")} and {pages} page{(pages == 1 ? "" : "s")} will move to the Trash. To keep them here, choose Ungroup instead.", "Move to Trash")) return;
         if (NoteStore.InGroup(GroupPath, path)) GroupPath = NoteStore.GroupParent(path);
         NoteStore.DeleteGroup(Book, path);
     }
@@ -245,8 +300,11 @@ public sealed class NotesView : UserControl
     {
         if (Book == null) return;
         int n = section.Notes.Count;
-        if (Prompts.Confirm("Delete section?", $"\"{section.Name}\" and its {n} page{(n == 1 ? "" : "s")} will be deleted for good. This can't be undone.", "Delete section"))
+        if (Prompts.Confirm("Delete section?", $"\"{section.Name}\" and its {n} page{(n == 1 ? "" : "s")} will move to the Trash. You can restore them from there.", "Move to Trash"))
+        {
             NoteStore.DeleteSection(Book, section);
+            MainWindow.UndoDelete(section.Name, NoteStore.Trash.FirstOrDefault(t => t.Section == section));
+        }
     }
 
     private void TogglePin(Note note) => NoteStore.SetPinned(note, !note.Pinned);
@@ -261,13 +319,13 @@ public sealed class NotesView : UserControl
             TaskHawkLink.DeleteTasksWithNextPage = d.DeleteTasks;
             if (note == Editor.Note) Editor.Show(null);
             NoteStore.DeleteNote(note);
+            MainWindow.UndoDelete(note.DisplayTitle, NoteStore.Trash.FirstOrDefault(t => t.Note == note));
             return;
         }
-        if (Prompts.Confirm("Delete page?", $"\"{note.DisplayTitle}\" will be deleted for good. This can't be undone.", "Delete page"))
-        {
-            if (note == Editor.Note) Editor.Show(null);
-            NoteStore.DeleteNote(note);
-        }
+        // Pages go to the Trash right away; the message has Undo.
+        if (note == Editor.Note) Editor.Show(null);
+        NoteStore.DeleteNote(note);
+        MainWindow.UndoDelete(note.DisplayTitle, NoteStore.Trash.FirstOrDefault(t => t.Note == note));
     }
 
     // ===== Section tabs =====
@@ -432,9 +490,11 @@ public sealed class NotesView : UserControl
         tab.MouseLeftButtonUp += (_, _) => { if (section != Section) ShowSection(section); };
         var menu = new ContextMenu();
         menu.Items.Add(Item(Ic.NoteAdd, "New page here", () => { ShowSection(section); NewPage(); }));
+        menu.Items.Add(Item(Ic.Template, "New page from a template…", () => { ShowSection(section); NewPageFromTemplatePicker(); }));
         menu.Items.Add(Item(Ic.Compose, "Rename or recolor…", () => EditSection(section)));
         menu.Items.Add(Item(Ic.Folder, "Move to group…", () => MoveSectionMenu(section, tab)));
         menu.Items.Add(Item(Ic.Star, section.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(section, !section.Favorite)));
+        menu.Items.Add(Item(Ic.Template, "Default template for new pages…", () => ChooseDefaultTemplate(section)));
         menu.Items.Add(new Separator());
         foreach (var mi in ExportUi.Items(() => NoteStore.Sorted(section.Notes, App.Settings.NoteSort).ToList(), "section", section.Name)) menu.Items.Add(mi);
         menu.Items.Add(new Separator());
@@ -568,8 +628,10 @@ public sealed class NotesView : UserControl
             menu.Items.Add(new Separator());
             menu.Items.Add(Item(Ic.Pin, note.Pinned ? "Unpin" : "Pin to top", () => TogglePin(note)));
             menu.Items.Add(Item(Ic.Star, note.Favorite ? "Remove from favorites" : "Add to favorites", () => NoteStore.SetFavorite(note, !note.Favorite)));
+            menu.Items.Add(Item(Ic.Alert, note.Reminder != null && !note.ReminderDone ? "Change reminder…" : "Remind me…", () => { ShowNote(note); SetReminder(); }));
+            menu.Items.Add(Item(Ic.History, "Page history…", () => { ShowNote(note); ShowHistory(); }));
             foreach (var mi in ExportUi.Items(() => [note], "page", note.DisplayTitle)) menu.Items.Add(mi);
-            menu.Items.Add(Item(Ic.Delete, "Delete page…", () => DeleteNote(note), danger: true));
+            menu.Items.Add(Item(Ic.Delete, "Move page to Trash", () => DeleteNote(note), danger: true));
         };
         menu.Items.Add(new MenuItem()); // filled when opened
         card.ContextMenu = menu;
@@ -640,10 +702,19 @@ public sealed class NotesView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(_star, "Favorite");
         _pin.Click += (_, _) => { if (Current != null) TogglePin(Current); };
         System.Windows.Automation.AutomationProperties.SetName(_pin, "Pin");
-        actions.Children.Add(Ui.ToolButton("Page history", Ic.History, "Page history (coming soon)"));
+        foreach (var b in new[] { _history, _bell }) b.SetResourceReference(ForegroundProperty, "Brush.Text");
+        _history.Content = Ui.Icon(Ic.History, 15);
+        _history.Click += (_, _) => ShowHistory();
+        System.Windows.Automation.AutomationProperties.SetName(_history, "Page history");
+        _bell.Click += (_, _) => SetReminder();
+        System.Windows.Automation.AutomationProperties.SetName(_bell, "Reminder");
+        _share.Click += (_, _) => { if (Book != null) SharingUi.Share(Book); };
+        System.Windows.Automation.AutomationProperties.SetName(_share, "Share");
+        actions.Children.Add(_history);
+        actions.Children.Add(_bell);
         actions.Children.Add(_star);
         actions.Children.Add(_pin);
-        actions.Children.Add(Ui.SoonButton("Sharing", Ic.Share, "Share", "PrimaryButton").Also(b => { b.Margin = new Thickness(8, 0, 6, 0); b.Padding = new Thickness(14, 7, 14, 7); }));
+        actions.Children.Add(_share);
         var more = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32, ToolTip = "More" };
         more.SetResourceReference(ForegroundProperty, "Brush.Text");
         more.Content = Ui.Icon(Ic.More, 15);
@@ -652,10 +723,14 @@ public sealed class NotesView : UserControl
             if (Current is not Note note) return;
             var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
             menu.Items.Add(Item(Ic.Pin, note.Pinned ? "Unpin" : "Pin to top", () => TogglePin(note)));
+            menu.Items.Add(Item(Ic.Alert, note.Reminder != null && !note.ReminderDone ? "Change reminder…" : "Remind me…", SetReminder));
+            menu.Items.Add(Item(Ic.History, "Page history…", ShowHistory));
+            menu.Items.Add(Item(Ic.Template, "Save as template…", SaveAsTemplate));
+            menu.Items.Add(Item(Ic.CalendarDay, note.Day is DateTime d ? $"On the calendar: {d:MMM d}" : "Put on the calendar…", () => CalendarUi.PickDay(note)));
             menu.Items.Add(new Separator());
             foreach (var mi in ExportUi.Items(() => [note], "page", note.DisplayTitle)) menu.Items.Add(mi);
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item(Ic.Delete, "Delete page…", () => DeleteNote(note), danger: true));
+            menu.Items.Add(Item(Ic.Delete, "Move page to Trash", () => DeleteNote(note), danger: true));
             menu.IsOpen = true;
         };
         System.Windows.Automation.AutomationProperties.SetName(more, "More");
@@ -681,5 +756,16 @@ public sealed class NotesView : UserControl
         _star.Content = Ui.Icon(Ic.Star, 15, fav ? "Brush.Amber" : null, filled: fav);
         _star.ToolTip = fav ? "Remove from favorites" : "Add to favorites";
         _star.IsEnabled = Current != null;
+        bool ringing = Current?.Reminder != null && Current.ReminderDone == false;
+        _bell.Content = Ui.Icon(ringing ? Ic.AlertOn : Ic.Alert, 15, ringing ? "Brush.Accent" : null, filled: ringing);
+        _bell.ToolTip = ringing ? $"Reminder: {Current!.Reminder:ddd, MMM d, h:mm tt}" : "Remind me about this page";
+        _bell.IsEnabled = Current != null;
+        _history.IsEnabled = Current != null;
+        var shareRow = new StackPanel { Orientation = Orientation.Horizontal };
+        shareRow.Children.Add(Ui.Icon(Book?.IsShared == true ? Ic.Shared : Ic.Share, 14).Also(i => i.Margin = new Thickness(0, 0, 7, 0)));
+        shareRow.Children.Add(new TextBlock { Text = Book?.IsShared == true ? (Book.ReadOnly ? "View only" : "Shared") : "Share", VerticalAlignment = VerticalAlignment.Center });
+        _share.Content = shareRow;
+        _share.ToolTip = Book == null ? null : Book.IsShared ? (Book.Role == "owner" ? $"{Book.Name} is shared · manage people" : $"Shared with you by {Book.SharedBy}") : $"Share {Book.Name} with other people";
+        _share.IsEnabled = Book != null;
     }
 }

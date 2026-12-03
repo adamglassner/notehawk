@@ -138,10 +138,10 @@ public sealed class DeletePageDialog : DialogShell
     public bool DeleteTasks => _tasks.IsChecked == true;
 
     public DeletePageDialog(Note note, int linked)
-        : base("Delete page?", "", allowDelete: false, "Delete page", width: 480)
+        : base("Move page to Trash?", "", allowDelete: false, "Move to Trash", width: 480)
     {
         UseDangerTone();
-        Body.Children.Add(new TextBlock { Text = $"\"{note.DisplayTitle}\" will be deleted for good. This can't be undone.", TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 0, 0, 12) });
+        Body.Children.Add(new TextBlock { Text = $"\"{note.DisplayTitle}\" will move to the Trash. You can restore it from there.", TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 0, 0, 12) });
         _tasks = new CheckBox { Content = linked == 1 ? "Also delete its linked task in TaskHawk" : $"Also delete its {linked} linked tasks in TaskHawk", Margin = new Thickness(0, 0, 0, 10) };
         Body.Children.Add(_tasks);
         Body.Children.Add(new TextBlock { Text = "Leave it unticked to keep the tasks in TaskHawk.", FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) }

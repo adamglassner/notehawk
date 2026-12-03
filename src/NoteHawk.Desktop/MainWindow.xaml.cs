@@ -53,6 +53,9 @@ public partial class MainWindow : Window
         {
             if (SelfTest.IsRunning) { Application.Current.Shutdown(await SelfTest.RunAsync(this)); return; }
             if (Screenshots.IsRunning) { Application.Current.Shutdown(await Screenshots.RunAsync(this)); return; }
+            Reminders.Due += note => ReminderPopup.Pop(note);
+            Reminders.Start();
+            SyncService.Start();
         };
 
         GoTo(App.StartPage ?? "home");
@@ -100,9 +103,42 @@ public partial class MainWindow : Window
             "tags" => new TagsView(),
             "settings" => new SettingsView(),
             "search" => new SearchView(_pendingSearch),
+            "calendar" => NewCalendar(),
+            "templates" => new TemplatesView(),
+            "trash" => new TrashView(),
+            "shared" => new SharedView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
+    }
+
+    private DateTime? _pendingDay;
+
+    private CalendarView NewCalendar()
+    {
+        var view = new CalendarView();
+        if (_pendingDay is DateTime d) view.GoToDay(d);
+        _pendingDay = null;
+        return view;
+    }
+
+    /// <summary>Opens the Calendar on a day.</summary>
+    public void OpenCalendar(DateTime day)
+    {
+        if (CurrentPage is CalendarView view) { view.GoToDay(day); return; }
+        _pendingDay = day;
+        GoTo("calendar", force: true);
+    }
+
+    /// <summary>Opens (or starts) today's journal page.</summary>
+    public void OpenJournal() => OpenNote(CalendarData.OpenJournal(DateTime.Today));
+
+    /// <summary>New page from a template: in the open section on the Notes screen, otherwise where you last worked.</summary>
+    public void NewFromTemplate()
+    {
+        if (TemplatePicker.Pick("New page from a template", "Use template") is not { } t) return;
+        if (PageHost.Content is NotesView view) view.NewPageFromTemplate(t);
+        else TemplatesView.Use(t);
     }
 
     private NotesView NotesPage()
@@ -166,8 +202,32 @@ public partial class MainWindow : Window
     public void DeleteNotebook(Notebook book)
     {
         int pages = book.NoteCount;
-        if (Prompts.Confirm("Delete notebook?", $"\"{book.Name}\" with its {book.Sections.Count} section{(book.Sections.Count == 1 ? "" : "s")} and {pages} page{(pages == 1 ? "" : "s")} will be deleted for good. This can't be undone.", "Delete notebook"))
+        if (book.IsShared && book.Role != "owner")
+        {
+            if (Prompts.Confirm("Leave shared notebook?", $"\"{book.Name}\" was shared with you by {book.SharedBy}. It will be removed from your notebooks; {book.SharedBy} keeps it. They can share it with you again.", "Leave notebook"))
+                SharingUi.Leave(book);
+            return;
+        }
+        if (Prompts.Confirm("Delete notebook?", $"\"{book.Name}\" with its {book.Sections.Count} section{(book.Sections.Count == 1 ? "" : "s")} and {pages} page{(pages == 1 ? "" : "s")} will move to the Trash. You can restore it from there." + (book.IsShared ? " People you shared it with lose access." : ""), "Move to Trash"))
+        {
+            if (book.IsShared) SharingUi.StopSharing(book, quiet: true);
             NoteStore.DeleteNotebook(book);
+            UndoDelete(book.Name, NoteStore.Trash.FirstOrDefault(t => t.Notebook == book));
+        }
+    }
+
+    /// <summary>"Moved X to the Trash · Undo".</summary>
+    public static void UndoDelete(string name, TrashItem? item)
+    {
+        if (item == null) return;
+        Toaster.Show($"Moved \"{name}\" to the Trash", "Undo", () =>
+        {
+            if (!NoteStore.Trash.Contains(item)) return;
+            NoteStore.Restore(item);
+            if (item.Note != null) Instance?.OpenNote(item.Note);
+            else if (item.Notebook != null) Instance?.OpenNotebook(item.Notebook);
+            Toaster.Show($"Restored \"{name}\"");
+        });
     }
 
     public object? CurrentPage => PageHost.Content is ScrollViewer { Content: ContentControl { Content: var inner } } ? inner : PageHost.Content;
@@ -405,6 +465,8 @@ public partial class MainWindow : Window
         {
             var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             menu.Items.Add(NotesView.Item(Ic.NoteAdd, "New note", () => NewNote()));
+            menu.Items.Add(NotesView.Item(Ic.Template, "New page from a template…", NewFromTemplate));
+            menu.Items.Add(NotesView.Item(Ic.Journal, "Today's journal", OpenJournal));
             menu.Items.Add(NotesView.Item(Ic.BookAdd, "New notebook…", NewNotebook));
             menu.Items.Add(NotesView.Item(Ic.Import, "Import notes…", () => ImportDialog.Run()));
             menu.IsOpen = true;
@@ -432,6 +494,7 @@ public partial class MainWindow : Window
                 case Key.N: NewNote(); e.Handled = true; break;
                 case Key.F: OpenSearch(); e.Handled = true; break;
                 case Key.OemComma: GoTo("settings"); e.Handled = true; break;
+                case Key.J: OpenJournal(); e.Handled = true; break;
             }
         }
         base.OnPreviewKeyDown(e);
@@ -453,15 +516,31 @@ public partial class MainWindow : Window
 
     // ----- Toast -----
 
-    public void ShowToast(string message)
+    private Action? _toastAction;
+
+    /// <summary>Shows a short message; with an action ("Undo", "Open"), shows a button for it too.</summary>
+    public void ShowToast(string message, string? actionLabel = null, Action? action = null)
     {
         ToastText.Text = message;
+        _toastAction = action;
+        ToastAction.Content = actionLabel;
+        ToastAction.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
+        _toastTimer.Interval = TimeSpan.FromSeconds(action != null ? 5 : 2.6);
         Toast.Visibility = Visibility.Visible;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         Toast.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
         ToastShift.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
         _toastTimer.Stop();
         _toastTimer.Start();
+    }
+
+    private void ToastAction_Click(object sender, RoutedEventArgs e)
+    {
+        var a = _toastAction;
+        _toastAction = null;
+        _toastTimer.Stop();
+        HideToast();
+        a?.Invoke();
     }
 
     private void HideToast()

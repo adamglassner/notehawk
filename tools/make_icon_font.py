@@ -39,6 +39,13 @@ ICONS = [
     ('AlignJustify', 'text_align_justify'), ('TextWrap', 'text_wrap'), ('ImageAdd', 'image_add'), ('Resize', 'resize_image'),
     ('Palette', 'color'), ('Eyedropper', 'eyedropper'), ('Export', 'arrow_export_ltr'), ('ImageEdit', 'image_edit'),
     ('BlockLeft', 'align_left'), ('BlockCenter', 'align_center_horizontal'), ('BlockRight', 'align_right'),
+    ('Restore', 'arrow_counterclockwise'), ('Snooze', 'snooze'), ('CalendarDay', 'calendar_day'),
+    ('CalendarWeek', 'calendar_week_numbers'), ('CalendarMonth', 'calendar_month'), ('Key', 'key'),
+    ('PersonAdd', 'person_add'), ('Copy', 'copy'), ('Save', 'save'), ('ArrowLeft', 'arrow_left'),
+    ('ArrowRight', 'arrow_right'), ('DeleteForever', 'delete_dismiss'), ('Server', 'server'), ('SignOut', 'sign_out'),
+    ('CalendarAdd', 'calendar_add'), ('AlertOn', 'alert_on'), ('Meeting', 'people_audience'), ('Journal', 'book_clock'),
+    ('DocumentAdd', 'document_add'), ('EyeOff', 'eye_off'), ('Refresh', 'arrow_clockwise'), ('PersonRemove', 'person_delete'),
+    ('Today', 'calendar_today'), ('LockOpen', 'lock_open'), ('Edit', 'edit'),
 ]
 CP = {name: 0xE000 + i for i, (name, _) in enumerate(ICONS)}
 

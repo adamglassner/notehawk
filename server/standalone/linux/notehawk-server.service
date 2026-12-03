@@ -1,0 +1,22 @@
+[Unit]
+Description=NoteHawk Server (sync for the NoteHawk to-do list)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=notehawk
+Group=notehawk
+WorkingDirectory=/opt/notehawk-server
+ExecStart=/opt/notehawk-server/NoteHawkServer
+Environment=NH_DATA=/var/lib/notehawk-server
+Environment=NH_PORT=8686
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/notehawk-server
+
+[Install]
+WantedBy=multi-user.target

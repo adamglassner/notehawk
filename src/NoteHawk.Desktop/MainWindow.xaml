@@ -126,7 +126,9 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{x:Static m:Ic.Sparkle}" Style="{StaticResource Icon}" FontSize="14" Margin="0,0,10,0"
                                Foreground="{DynamicResource Brush.Highlight}" />
-                    <TextBlock x:Name="ToastText" Foreground="{DynamicResource Brush.ToastText}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ToastText" Foreground="{DynamicResource Brush.ToastText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button x:Name="ToastAction" Style="{StaticResource LinkButton}" Visibility="Collapsed" Margin="16,-4,0,-4"
+                            VerticalAlignment="Center" Foreground="{DynamicResource Brush.Highlight}" FontWeight="SemiBold" Click="ToastAction_Click" />
                 </StackPanel>
             </Border>
         </Grid>

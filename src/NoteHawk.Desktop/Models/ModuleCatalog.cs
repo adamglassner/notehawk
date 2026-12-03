@@ -62,8 +62,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "calendar", Title = "Calendar", Glyph = Ic.Calendar,
-            Tagline = "Notes and tasks on a calendar, plus meeting notes.",
+            Key = "calendar", Title = "Calendar", Glyph = Ic.Calendar, IsComingSoon = false,
+            Tagline = "Journal pages, meeting notes, reminders and due dates by day.",
             Description = "See tasks and reminders by day, week or month. Start meeting notes from an event with its title, time and attendees already filled in.",
             PrimaryAction = "New meeting note",
             Kpis = ["Today", "This week", "Reminders", "Meeting notes"],
@@ -71,9 +71,11 @@ public static class ModuleCatalog
             Features =
             [
                 "Day, week and month views",
-                "Tasks and reminders by date",
-                "Meeting notes from events",
+                "Reminders on pages, with snooze",
+                "TaskHawk due dates of linked items",
+                "Meeting notes for any day",
                 "Daily journal page",
+                "Put any page on a day",
             ],
         },
         new()
@@ -96,7 +98,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "shared", Title = "Shared", Glyph = Ic.Shared,
+            Key = "shared", Title = "Shared", Glyph = Ic.Shared, IsComingSoon = false,
             Tagline = "Notes and notebooks shared with you, and by you.",
             Description = "Share a note or a whole notebook with family or coworkers through a NoteHawk Server you host. Choose who can view and who can edit.",
             PrimaryAction = "Share a notebook",
@@ -104,17 +106,17 @@ public static class ModuleCatalog
             Columns = ["Name", "Owner", "Permission", "Last edited"],
             Features =
             [
-                "Share notes and notebooks",
-                "View or edit permissions",
-                "See who changed what",
-                "Comments on pages",
-                "Public read-only links",
+                "Share whole notebooks",
+                "Can edit or can view",
+                "Invitations to accept or decline",
+                "End-to-end encrypted",
+                "Sync across your PCs",
                 "Works through your own NoteHawk Server",
             ],
         },
         new()
         {
-            Key = "templates", Title = "Templates", Glyph = Ic.Template,
+            Key = "templates", Title = "Templates", Glyph = Ic.Template, IsComingSoon = false,
             Tagline = "Start pages from ready-made layouts.",
             Description = "Pick a template for meeting notes, project plans, journals, recipes and more, or save any page as your own template.",
             PrimaryAction = "New template",
@@ -126,20 +128,22 @@ public static class ModuleCatalog
                 "Save a page as a template",
                 "Default template per section",
                 "Template gallery with previews",
+                "Date placeholders like {date}",
             ],
         },
         new()
         {
-            Key = "trash", Title = "Trash", Glyph = Ic.Delete,
-            Tagline = "Deleted notes stay here for 30 days.",
+            Key = "trash", Title = "Trash", Glyph = Ic.Delete, IsComingSoon = false,
+            Tagline = "Deleted pages, sections and notebooks wait here.",
             Description = "Restore a deleted note, page or section, or empty the trash for good. Items are removed permanently after 30 days.",
             PrimaryAction = "Empty trash",
             Kpis = ["Items", "Oldest", "Space used"],
             Columns = ["Name", "Notebook", "Deleted", "Deletes in"],
             Features =
             [
-                "Restore notes, pages and sections",
-                "Automatic cleanup after 30 days",
+                "Restore pages, sections and notebooks",
+                "Automatic cleanup (7, 30 or 90 days)",
+                "Search and preview the Trash",
                 "Empty trash",
                 "Page version history",
             ],

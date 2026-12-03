@@ -1,0 +1,15 @@
+# NoteHawk Server with Docker Compose:  docker compose up -d   then open http://<this machine>:8686
+services:
+  notehawk:
+    image: ghcr.io/adamglassner/notehawk-server:latest
+    container_name: notehawk-server
+    restart: unless-stopped
+    ports:
+      - "8686:8686"
+    volumes:
+      - ./notehawk-data:/data
+    environment:
+      # Optional: create the first admin here instead of on the web panel's setup page
+      # NH_ADMIN_USERNAME: admin
+      # NH_ADMIN_PASSWORD: change-me-please
+      TZ: America/New_York

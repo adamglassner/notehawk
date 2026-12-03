@@ -68,6 +68,15 @@ public sealed class AppSettings
     /// <summary>Linked tasks to delete or let go of, waiting for TaskHawk (link id → delete the task?).</summary>
     public Dictionary<string, bool> TaskHawkPending { get; set; } = [];
 
+    /// <summary>Days things stay in the Trash before they are deleted for good (0 = keep until I empty it).</summary>
+    public int TrashDays { get; set; } = 30;
+
+    /// <summary>Show reminder pop-ups for pages (the bell on a page).</summary>
+    public bool Reminders { get; set; } = true;
+
+    /// <summary>The calendar view last used: month, week or day.</summary>
+    public string CalendarView { get; set; } = "month";
+
     /// <summary>The NoteHawk data folder (settings, notes, scratch pad). Automated test runs use a temporary folder.</summary>
     public static string Root { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoteHawk");
     private static string FilePath => Path.Combine(Root, "settings.json");

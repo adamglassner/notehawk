@@ -17,6 +17,19 @@ public sealed class Notebook
     /// <summary>Section groups as paths ("2026", "2026/Q1"). Sections name their group in <see cref="Section.Group"/>.</summary>
     public List<string> Groups { get; set; } = [];
 
+    // ----- Sharing (0.6) -----
+    /// <summary>Set when this notebook is shared through NoteHawk Server: the shared space it lives in.</summary>
+    public string? SpaceId { get; set; }
+    /// <summary>owner, edit or view (what this user may do in a shared notebook).</summary>
+    public string Role { get; set; } = "";
+    /// <summary>Who shared it with this user ("" for notebooks this user owns).</summary>
+    public string SharedBy { get; set; } = "";
+    /// <summary>When the notebook (name, color, stack…) last changed, for sync.</summary>
+    public DateTime Changed { get; set; } = DateTime.Now;
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsShared => SpaceId != null;
+    [System.Text.Json.Serialization.JsonIgnore] public bool ReadOnly => SpaceId != null && Role == "view";
+
     public int NoteCount => Sections.Sum(s => s.Notes.Count);
     public DateTime LastEdited => Sections.SelectMany(s => s.Notes).Select(n => n.Edited).DefaultIfEmpty(Created).Max();
 }
@@ -31,6 +44,9 @@ public sealed class Section
     /// <summary>The section group this section is in ("" = top level of the notebook).</summary>
     public string Group { get; set; } = "";
     public bool Favorite { get; set; }
+    /// <summary>New pages in this section start from this template (null = blank page).</summary>
+    public Guid? DefaultTemplate { get; set; }
+    public DateTime Changed { get; set; } = DateTime.Now;
 }
 
 /// <summary>One page/note. The body is a WPF FlowDocument saved as XAML, plus its plain text for search,
@@ -60,6 +76,16 @@ public sealed class Note
     /// <summary>Link every checklist item on this page, including new ones.</summary>
     public bool LinkAll { get; set; }
 
+    // ----- Calendar (0.6) -----
+    /// <summary>When to remind about this page (local time), or null.</summary>
+    public DateTime? Reminder { get; set; }
+    /// <summary>The reminder already went off (or was marked done).</summary>
+    public bool ReminderDone { get; set; }
+    /// <summary>The day this page is about (daily journal, meeting notes), shown on the calendar.</summary>
+    public DateTime? Day { get; set; }
+    /// <summary>Last change to anything about the page (content, tags, moves), for sync.</summary>
+    public DateTime Changed { get; set; } = DateTime.Now;
+
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title.Trim();
 
     /// <summary>The first couple of lines of the body, for note cards.</summary>
@@ -74,6 +100,69 @@ public sealed class Note
     }
 
     public int WordCount => (Title + " " + Text).Split([' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).Count(w => w is not ("☐" or "☑"));
+}
+
+/// <summary>Something in the Trash: a page, a whole section or a whole notebook, plus where it came from.</summary>
+public sealed class TrashItem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>page, section or notebook.</summary>
+    public string Kind { get; set; } = "page";
+    public DateTime Deleted { get; set; } = DateTime.Now;
+    public Guid BookId { get; set; }
+    public string BookName { get; set; } = "";
+    public string BookColor { get; set; } = "#7C5CFF";
+    public Guid SectionId { get; set; }
+    public string SectionName { get; set; } = "";
+    public string SectionGroup { get; set; } = "";
+    public Note? Note { get; set; }
+    public Section? Section { get; set; }
+    public Notebook? Notebook { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Title => Kind switch
+    {
+        "notebook" => Notebook?.Name ?? BookName,
+        "section" => Section?.Name ?? SectionName,
+        _ => Note?.DisplayTitle ?? "Untitled",
+    };
+
+    /// <summary>"Personal › Recipes": where the item lived.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string From => Kind switch
+    {
+        "notebook" => "Notebook",
+        "section" => BookName,
+        _ => $"{BookName} › {SectionName}",
+    };
+
+    /// <summary>Every page in the item (one page, a section's pages or a notebook's pages).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<Note> Pages => Kind switch
+    {
+        "notebook" => Notebook?.Sections.SelectMany(s => s.Notes) ?? [],
+        "section" => Section?.Notes ?? [],
+        _ => Note != null ? [Note] : [],
+    };
+}
+
+/// <summary>A page template: built in, or saved by the user from one of their pages.</summary>
+public sealed class NoteTemplate
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    /// <summary>Meetings, Planning, Personal, School, Mine…</summary>
+    public string Category { get; set; } = "Mine";
+    public string Glyph { get; set; } = "";
+    public string Color { get; set; } = "#7C5CFF";
+    /// <summary>The new page's title; may use {date}, {weekday}, {time}, {month} and {year}.</summary>
+    public string Title { get; set; } = "";
+    public string Xaml { get; set; } = "";
+    public string Text { get; set; } = "";
+    public List<string> Tags { get; set; } = [];
+    public bool BuiltIn { get; set; }
+    public DateTime Changed { get; set; } = DateTime.Now;
 }
 
 /// <summary>A search you saved (or a built-in smart view). Query uses the search box's syntax, e.g. "tag:work has:tasks".</summary>

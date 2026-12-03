@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 (2026-12-02)
+
+Calendar, templates, the Trash, page history, and sync and sharing through NoteHawk Server.
+
+- **Trash:** deleting a page, section or notebook moves it to the Trash (with **Undo** in the message). The Trash page lists everything by when it was deleted, with a preview; **Restore** puts it back where it was (bringing back its notebook or section if those were deleted too), **Delete forever** removes it. Search the Trash, empty it, and choose when it empties itself: after 7, 30 or 90 days, or never.
+- **Page history:** while you edit, NoteHawk keeps the page as it was every 10 minutes (up to 60 versions). The history button above a page shows them by day with a preview; restore any of them (the current text is kept as a version, so you can go back).
+- **Templates:** a gallery of built-in templates (meeting notes, one-on-one, standup, weekly review, project plan, to-do list, brainstorm, daily journal, recipe, trip planner, lecture notes, book notes) with previews and categories. **New page from a template** in the New note menu or a section's menu. **Save as template** from a page's ··· menu; {date}, {weekday}, {time} and other placeholders fill in when used, and today's date in the title becomes {date}. Give a section a **default template** for its new pages.
+- **Calendar:** month, week and day views of your journal pages, meeting notes, reminders, TaskHawk due dates of linked checklist items, and the pages you made each day. **Today's journal** (Ctrl+J) opens or starts the day's journal page; **Meeting notes** starts notes for any day. Put any page on a day from its ··· menu.
+- **Reminders:** the bell above a page sets a reminder (later today, this evening, tomorrow morning, next week or any date and time). When it's due, a reminder pops up in the corner with **Open**, **Snooze** and **Done**.
+- **Sync & sharing** (Settings › Sync & sharing): connect to your own NoteHawk Server to keep notebooks, pictures, templates, saved searches and the Trash the same on every PC. Everything is encrypted on your PC before it's sent.
+- **Shared notebooks:** click **Share** above a page, type someone's username on your server and choose **Can edit** or **Can view**. They get an invitation on their **Shared** page; once they accept, the notebook syncs between you. Change what people can do, remove them, or stop sharing; people can leave a notebook shared with them. View-only notebooks can be read and copied but not changed. Each shared notebook has its own encryption key, so the server can't read it.
+- **NoteHawk Server** (new, in Bytehawk Servers): Windows service, Linux/Raspberry Pi or Docker, port 8686, with a web panel for users, invites, shared notebooks, logs and backups.
+
 ## 0.5.0 (2026-12-02)
 
 Checklist items can now be TaskHawk tasks.

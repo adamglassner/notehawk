@@ -63,7 +63,11 @@ jobs:
             exit 1
           }
 
-      - name: Self-test (every page and sample note, both themes, and linking with TaskHawk)
+      - name: Build NoteHawk Server for the sync and sharing test
+        shell: pwsh
+        run: dotnet publish server/NoteHawk.Server/NoteHawk.Server.csproj -c Release -o (Join-Path $env:RUNNER_TEMP 'nh-server') --nologo -v q
+
+      - name: Self-test (every page and sample note, both themes, sync and sharing, and linking with TaskHawk)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,6 +88,23 @@ jobs:
             if ((Test-Path $info) -and ((Get-Content $info -Raw | ConvertFrom-Json).port -gt 0)) { $env:NOTEHAWK_TEST_TASKHAWK = '1'; Write-Host "TaskHawk running: $(Get-Content $info -Raw)" }
             else { Write-Host '::warning::TaskHawk did not start; skipping the TaskHawk linking test' }
           } catch { Write-Host "::warning::Couldn't get TaskHawk: $_" }
+          # A real NoteHawk Server for the sync and sharing test (open sign-up)
+          try {
+            $data = Join-Path $env:RUNNER_TEMP 'nh-server-data'
+            New-Item -ItemType Directory -Force $data | Out-Null
+            $env:NH_DATA = $data; $env:NH_PORT = '8686'; $env:NH_ADMIN_USERNAME = 'admin'; $env:NH_ADMIN_PASSWORD = 'ci-admin-password-123'
+            Start-Process (Join-Path $env:RUNNER_TEMP 'nh-server/NoteHawkServer.exe') -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'nh-server.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'nh-server.err') | Out-Null
+            Remove-Item Env:NH_DATA, Env:NH_PORT, Env:NH_ADMIN_USERNAME, Env:NH_ADMIN_PASSWORD
+            $up = $false
+            for ($i = 0; $i -lt 60 -and -not $up; $i++) { try { Invoke-RestMethod http://localhost:8686/api/v1/info | Out-Null; $up = $true } catch { Start-Sleep 1 } }
+            if ($up) {
+              $h = @{ 'X-NoteHawk' = 'admin' }
+              Invoke-RestMethod -Method Post http://localhost:8686/admin/api/login -Headers $h -ContentType 'application/json' -Body '{"username":"admin","password":"ci-admin-password-123"}' -SessionVariable web | Out-Null
+              Invoke-RestMethod -Method Put http://localhost:8686/admin/api/settings -Headers $h -ContentType 'application/json' -Body '{"openSignup":true}' -WebSession $web | Out-Null
+              $env:NOTEHAWK_TEST_SERVER = 'http://localhost:8686'
+              Write-Host 'NoteHawk Server running with open sign-up'
+            } else { Write-Host '::warning::NoteHawk Server did not start; skipping the sync test'; Get-Content (Join-Path $env:RUNNER_TEMP 'nh-server.err') -ErrorAction SilentlyContinue }
+          } catch { Write-Host "::warning::Couldn't start NoteHawk Server: $_" }
           $p = Start-Process dist/NoteHawk.exe -ArgumentList '--self-test', "`"$out`"" -PassThru
           if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw 'Self-test timed out' }
           if (Test-Path $out) { Get-Content $out | Tee-Object -Variable lines | Write-Host } else { $lines = @('(no output file)') }
@@ -166,7 +187,7 @@ jobs:
           make_latest: true
           name: NoteHawk ${{ steps.ver.outputs.version }}
           body: |
-            NoteHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the notes app from Bytehawk Studio. This is an early preview: browse the sample notebooks to try the layout; most features are marked coming soon. See CHANGELOG.md for what changed.
+            NoteHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the notes app from Bytehawk Studio. Notebooks, sections and pages like OneNote and Evernote, with templates, a calendar with reminders, the Trash and page history, and sync and sharing through your own NoteHawk Server. See CHANGELOG.md for what changed.
 
             - **NoteHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **NoteHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `NoteHawk.exe`. No install or .NET needed.

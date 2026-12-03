@@ -123,6 +123,7 @@ public static class StarterContent
         private readonly StringBuilder _xaml = new();
         private readonly StringBuilder _text = new();
         private bool _inList;
+        private string _listStyle = "";
 
         private static string E(string s) => SecurityElement.Escape(s) ?? "";
 
@@ -139,6 +140,7 @@ public static class StarterContent
             if (!_inList) return;
             _xaml.Append("</List>");
             _inList = false;
+            _listStyle = "";
         }
 
         public Doc P(string text) => Block($"<Paragraph>{E(text)}</Paragraph>", text);
@@ -151,13 +153,28 @@ public static class StarterContent
 
         public Doc Callout(string text) => Block($"<Paragraph Background=\"#33F5B95A\" Padding=\"12,8,12,8\" Margin=\"0,12,0,8\">{E(text)}</Paragraph>", text);
 
-        public Doc Bullet(string text)
+        public Doc Bullet(string text) => Item("Disc", text);
+
+        public Doc Number(string text) => Item("Decimal", text);
+
+        private Doc Item(string marker, string text)
         {
-            if (!_inList) { _xaml.Append("<List MarkerStyle=\"Disc\" Margin=\"0,2,0,2\">"); _inList = true; }
+            if (_inList && _listStyle != marker) EndList();
+            if (!_inList) { _xaml.Append($"<List MarkerStyle=\"{marker}\" Margin=\"0,2,0,2\">"); _inList = true; _listStyle = marker; }
             _xaml.Append($"<ListItem><Paragraph Margin=\"0,1,0,1\">{E(text)}</Paragraph></ListItem>");
             _text.Append(text).Append('\n');
             return this;
         }
+
+        /// <summary>"Label: value" with the label in bold.</summary>
+        public Doc Field(string label, string value = "") =>
+            Block($"<Paragraph Margin=\"0,2,0,2\"><Bold>{E(label)}:</Bold> {E(value)}</Paragraph>", $"{label}: {value}");
+
+        /// <summary>A smaller grey line (instructions inside templates).</summary>
+        public Doc Hint(string text) =>
+            Block($"<Paragraph Foreground=\"#FF8A8798\" FontStyle=\"Italic\" Margin=\"0,0,0,6\">{E(text)}</Paragraph>", text);
+
+        public Doc Blank() => Block("<Paragraph />", "");
 
         public string Xaml
         {

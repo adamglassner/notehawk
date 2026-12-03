@@ -20,8 +20,17 @@ public static class NoteStore
     /// <summary>Searches the user saved (shown in the sidebar under the built-in smart views).</summary>
     public static List<SavedSearch> SavedSearches { get; private set; } = [];
 
+    /// <summary>Deleted pages, sections and notebooks, newest first. Emptied after <see cref="AppSettings.TrashDays"/> days.</summary>
+    public static List<TrashItem> Trash { get; private set; } = [];
+
+    /// <summary>Templates the user saved (the built-in ones come from <see cref="Templates"/>).</summary>
+    public static List<NoteTemplate> MyTemplates { get; private set; } = [];
+
     /// <summary>Raised after notebooks, sections or notes are added, renamed, moved or deleted (not on every keystroke).</summary>
     public static event EventHandler? Changed;
+
+    /// <summary>Raised after notes.json is written (sync uses it to send changes a few seconds later).</summary>
+    public static event EventHandler? Saved;
 
     public static string FilePath => Path.Combine(AppSettings.Root, "notes.json");
 
@@ -31,12 +40,22 @@ public static class NoteStore
         var data = TryRead(FilePath) ?? TryRead(FilePath + ".bak");
         Notebooks = data?.Notebooks ?? [];
         SavedSearches = data?.SavedSearches ?? [];
+        Trash = data?.Trash ?? [];
+        MyTemplates = data?.Templates ?? [];
         if (Notebooks.Count == 0 && !File.Exists(FilePath))
         {
             Notebooks = StarterContent.Create();
             SaveNow();
         }
         Repair();
+        PurgeTrash();
+    }
+
+    /// <summary>After sync changed things: tidy up, save and refresh every screen.</summary>
+    public static void AfterSync()
+    {
+        Repair();
+        Commit();
     }
 
     /// <summary>Fixes anything that could confuse the app: subpages whose parent is gone, groups that were never listed.</summary>
@@ -72,6 +91,8 @@ public static class NoteStore
         public int Version { get; set; } = 2;
         public List<Notebook> Notebooks { get; set; } = [];
         public List<SavedSearch> SavedSearches { get; set; } = [];
+        public List<TrashItem> Trash { get; set; } = [];
+        public List<NoteTemplate> Templates { get; set; } = [];
     }
 
     /// <summary>Saves shortly (after typing pauses). Call <see cref="SaveNow"/> before closing.</summary>
@@ -90,11 +111,12 @@ public static class NoteStore
         try
         {
             Directory.CreateDirectory(AppSettings.Root);
-            string json = JsonSerializer.Serialize(new StoreFile { Notebooks = Notebooks, SavedSearches = SavedSearches }, Json);
+            string json = JsonSerializer.Serialize(new StoreFile { Version = 3, Notebooks = Notebooks, SavedSearches = SavedSearches, Trash = Trash, Templates = MyTemplates }, Json);
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, json);
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
             else File.Move(tmp, FilePath);
+            Saved?.Invoke(null, EventArgs.Empty);
         }
         catch (Exception ex)
         {
@@ -160,10 +182,13 @@ public static class NoteStore
         Commit();
     }
 
+    /// <summary>Moves a notebook (with everything in it) to the Trash.</summary>
     public static void DeleteNotebook(Notebook book)
     {
         Deleting?.Invoke(book.Sections.SelectMany(x => x.Notes).ToList());
         Notebooks.Remove(book);
+        if (book.Role is "" or "owner")
+            Trash.Insert(0, new TrashItem { Kind = "notebook", Notebook = book, BookId = book.Id, BookName = book.Name, BookColor = book.Color });
         Commit();
     }
 
@@ -184,10 +209,22 @@ public static class NoteStore
         Commit();
     }
 
+    /// <summary>Moves a section (with its pages) to the Trash.</summary>
     public static void DeleteSection(Notebook book, Section section)
     {
         Deleting?.Invoke(section.Notes.ToList());
         book.Sections.Remove(section);
+        Trash.Insert(0, new TrashItem
+        {
+            Kind = "section", Section = section, BookId = book.Id, BookName = book.Name, BookColor = book.Color,
+            SectionId = section.Id, SectionName = section.Name, SectionGroup = section.Group,
+        });
+        Commit();
+    }
+
+    public static void SetDefaultTemplate(Section section, Guid? template)
+    {
+        section.DefaultTemplate = template;
         Commit();
     }
 
@@ -219,6 +256,7 @@ public static class NoteStore
     /// <summary>Called by the editor as you type: updates the note and saves shortly after.</summary>
     public static void UpdateContent(Note note, string title, string xaml, string text, bool touch = true)
     {
+        if (touch && (xaml != note.Xaml || title != note.Title)) PageHistory.BeforeChange(note);
         note.Title = title;
         note.Xaml = xaml;
         note.Text = text;
@@ -235,16 +273,133 @@ public static class NoteStore
         Commit();
     }
 
+    /// <summary>Moves a page to the Trash. Its subpages move up a level rather than going with it.</summary>
     public static void DeleteNote(Note note)
     {
         Deleting?.Invoke([note]);
         if (Locate(note) is { } where)
         {
-            // Subpages move up a level rather than disappearing with their parent.
             foreach (var child in where.Section.Notes.Where(n => n.ParentId == note.Id)) child.ParentId = note.ParentId;
             where.Section.Notes.Remove(note);
+            PageHistory.Snapshot(note, force: true);
+            Trash.Insert(0, new TrashItem
+            {
+                Kind = "page", Note = note, BookId = where.Book.Id, BookName = where.Book.Name, BookColor = where.Book.Color,
+                SectionId = where.Section.Id, SectionName = where.Section.Name, SectionGroup = where.Section.Group,
+            });
         }
         Commit();
+    }
+
+    // ----- Trash -----
+
+    /// <summary>Puts something back where it was. Returns the notebook it went back into (the original one, or a new
+    /// one when the original is gone).</summary>
+    public static Notebook Restore(TrashItem item)
+    {
+        Trash.Remove(item);
+        Notebook book;
+        switch (item.Kind)
+        {
+            case "notebook":
+                book = item.Notebook!;
+                // It was shared when it was deleted; sharing stopped then, so it comes back as an ordinary notebook.
+                if (book.SpaceId != null && SyncService.Settings.Spaces.All(s => s.Id != book.SpaceId)) { book.SpaceId = null; book.Role = ""; book.SharedBy = ""; }
+                // Don't end up with two notebooks with the same id (e.g. a copy came back from sync).
+                Notebooks.RemoveAll(b => b.Id == book.Id);
+                Notebooks.Add(book);
+                break;
+            case "section":
+                book = RestoreBook(item);
+                var section = item.Section!;
+                if (section.Group.Length > 0 && !book.Groups.Contains(section.Group)) section.Group = "";
+                book.Sections.RemoveAll(x => x.Id == section.Id);
+                book.Sections.Add(section);
+                break;
+            default:
+                book = RestoreBook(item);
+                var home = book.Sections.FirstOrDefault(x => x.Id == item.SectionId);
+                if (home == null)
+                {
+                    home = new Section { Id = item.SectionId, Name = item.SectionName.Length > 0 ? item.SectionName : "Restored pages", Color = book.Color };
+                    book.Sections.Add(home);
+                }
+                var note = item.Note!;
+                if (note.ParentId is Guid pid && home.Notes.All(n => n.Id != pid)) note.ParentId = null;
+                home.Notes.RemoveAll(n => n.Id == note.Id);
+                home.Notes.Add(note);
+                break;
+        }
+        Commit();
+        return book;
+    }
+
+    /// <summary>The notebook a section or page came from; if it's gone (or in the Trash itself), a new one with the same name.</summary>
+    private static Notebook RestoreBook(TrashItem item)
+    {
+        var book = Notebooks.FirstOrDefault(b => b.Id == item.BookId);
+        if (book != null) return book;
+        // The whole notebook is in the Trash too: bring it back first.
+        if (Trash.FirstOrDefault(t => t.Kind == "notebook" && t.Notebook?.Id == item.BookId) is { } bookItem)
+        {
+            Trash.Remove(bookItem);
+            Notebooks.Add(bookItem.Notebook!);
+            return bookItem.Notebook!;
+        }
+        book = new Notebook { Id = item.BookId, Name = item.BookName.Length > 0 ? item.BookName : "Restored", Color = item.BookColor };
+        Notebooks.Add(book);
+        return book;
+    }
+
+    /// <summary>Deletes for good (pictures used only by it are removed too).</summary>
+    public static void DeleteForever(TrashItem item)
+    {
+        Trash.Remove(item);
+        foreach (var n in item.Pages) PageHistory.Forget(n.Id);
+        Commit();
+        ImageStore.CleanUnused();
+    }
+
+    public static void EmptyTrash()
+    {
+        foreach (var n in Trash.SelectMany(t => t.Pages)) PageHistory.Forget(n.Id);
+        Trash.Clear();
+        Commit();
+        ImageStore.CleanUnused();
+    }
+
+    /// <summary>Removes things that have been in the Trash longer than the setting allows.</summary>
+    public static int PurgeTrash()
+    {
+        int days = App.Settings.TrashDays ?? 30;
+        if (days <= 0) return 0;
+        var old = Trash.Where(t => (DateTime.Now - t.Deleted).TotalDays > days).ToList();
+        if (old.Count == 0) return 0;
+        foreach (var t in old)
+        {
+            Trash.Remove(t);
+            foreach (var n in t.Pages) PageHistory.Forget(n.Id);
+        }
+        SaveNow();
+        return old.Count;
+    }
+
+    /// <summary>Trash items matching typed words (title, where it was, or page text).</summary>
+    public static List<TrashItem> SearchTrash(string words)
+    {
+        var terms = words.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return Trash.Where(t => terms.All(w =>
+            t.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
+            t.From.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
+            t.Pages.Any(p => p.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase) || p.Text.Contains(w, StringComparison.CurrentCultureIgnoreCase)))).ToList();
+    }
+
+    /// <summary>Days until an item is emptied from the Trash automatically (null = never).</summary>
+    public static int? DaysLeft(TrashItem item)
+    {
+        int days = App.Settings.TrashDays ?? 30;
+        if (days <= 0) return null;
+        return Math.Max(0, days - (int)(DateTime.Now - item.Deleted).TotalDays);
     }
 
     // ----- Tasks -----
@@ -439,7 +594,16 @@ public static class NoteStore
     public static void DeleteGroup(Notebook book, string path)
     {
         book.Groups.RemoveAll(g => InGroup(g, path));
-        book.Sections.RemoveAll(s => InGroup(s.Group, path));
+        foreach (var section in book.Sections.Where(s => InGroup(s.Group, path)).ToList())
+        {
+            Deleting?.Invoke(section.Notes.ToList());
+            book.Sections.Remove(section);
+            Trash.Insert(0, new TrashItem
+            {
+                Kind = "section", Section = section, BookId = book.Id, BookName = book.Name, BookColor = book.Color,
+                SectionId = section.Id, SectionName = section.Name, SectionGroup = section.Group,
+            });
+        }
         Commit();
     }
 
