@@ -371,7 +371,7 @@ public static class NoteStore
     /// <summary>Removes things that have been in the Trash longer than the setting allows.</summary>
     public static int PurgeTrash()
     {
-        int days = App.Settings.TrashDays ?? 30;
+        int days = App.Settings.TrashDays;
         if (days <= 0) return 0;
         var old = Trash.Where(t => (DateTime.Now - t.Deleted).TotalDays > days).ToList();
         if (old.Count == 0) return 0;
@@ -397,7 +397,7 @@ public static class NoteStore
     /// <summary>Days until an item is emptied from the Trash automatically (null = never).</summary>
     public static int? DaysLeft(TrashItem item)
     {
-        int days = App.Settings.TrashDays ?? 30;
+        int days = App.Settings.TrashDays;
         if (days <= 0) return null;
         return Math.Max(0, days - (int)(DateTime.Now - item.Deleted).TotalDays);
     }

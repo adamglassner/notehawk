@@ -25,7 +25,7 @@ var rng = new Random(7);
 var signedIn = new Dictionary<string, (SyncApiClient Api, SignedIn Signed)>();
 foreach (var (name, devices, count) in new[] { ("adam", new[] { ("ADAM-DESKTOP", "Windows", "1.2.0"), ("ADAM-LAPTOP", "Windows", "1.2.0") }, 240), ("sarah", new[] { ("SARAH-PC", "Windows", "1.2.0") }, 120), ("mom", new[] { ("MOM-LAPTOP", "Windows", "1.2.0") }, 60) })
 {
-    using var api = new SyncApiClient(url);
+    var api = new SyncApiClient(url);
     var (signed, _) = await SyncAccount.RegisterAsync(api, name, $"{name}-demo-password", await Invite(name, $"{char.ToUpper(name[0])}{name[1..]}'s invite"),
         new DeviceInfo(devices[0].Item1, devices[0].Item2, devices[0].Item3), 100_000);
     var changes = Enumerable.Range(0, count).Select(i =>

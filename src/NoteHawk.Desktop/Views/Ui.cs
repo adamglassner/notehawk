@@ -171,7 +171,7 @@ public static class Ui
     public static DockPanel PageHeader(string title, string subtitle, params UIElement[] right)
     {
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
-        foreach (var r in right.Reverse())
+        foreach (var r in Enumerable.Reverse(right))
         {
             if (r is FrameworkElement fe) { fe.VerticalAlignment = VerticalAlignment.Center; fe.Margin = new Thickness(10, 0, 0, 0); }
             DockPanel.SetDock(r, Dock.Right);
