@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using NoteHawk.Models;
+using Section = System.Windows.Documents.Section;
 using NoteHawk.Views;
 
 namespace NoteHawk.Services;
