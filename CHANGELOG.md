@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 (2026-12-03)
+
+Tables, code, equations and attachments; find and replace, spell check and printing; password-protected sections; your own page style, backups and keyboard shortcuts.
+
+- **Tables:** the table button in the toolbar inserts one of any size. Add or delete rows and columns, make the first row a header, widen or even out columns (right-click a cell or use the table button). Tab moves to the next cell and adds a row at the end.
+- **Attached files:** attach any file (up to 100 MB) with the paper clip, or drag it onto a page. It shows as a card: **Open**, **Save a copy** or remove it. Attachments sync with the page through NoteHawk Server, encrypted (the server now accepts files up to 110 MB).
+- **Code blocks** for a dozen languages (C#, JavaScript, Python, SQL and more) with colors, a language picker and **Copy**; Enter on an empty last line leaves the block. **Inline code** with Ctrl+`.
+- **Equations:** type math like `x^2 + \frac{1}{2}` or `sqrt(a^2 + b^2)` with Greek letters and symbols; click an equation to edit it. Equations are searchable.
+- **Find and replace** in a page (Ctrl+H), with match case and Replace all.
+- **Spell check** with red squiggles; right-click a word for suggestions, **Ignore** or **Add to dictionary**.
+- **Print** a page (Ctrl+P), a section, a notebook or selected pages, with a preview and "Page N of M" at the bottom.
+- **Password-protected sections**, like OneNote: right-click a section tab › **Password protect this section**. Its pages are encrypted (AES-256) on this PC, in backups and on your NoteHawk Server, and are hidden, even from search, until you type the password. Open sections lock again after a few minutes without use, when you switch to another app (if you choose), or with **Ctrl+Alt+L**. Change or remove the password from the same menu.
+- **Page style** (Settings): font, size, line spacing, page width and plain, lined or grid paper, with a preview.
+- **Backups:** a backup every day (keeps the newest 7, 14 or 30), **Back up now**, **Restore** (backs up what you have first) and **Export everything** as a .zip. Export or print all your notes from Settings.
+- **Keyboard shortcuts:** see them all (Ctrl+/) and change the app's own. Today's journal moved to **Ctrl+Shift+J** (Ctrl+J is Justify).
+- Settings has new cards for page style, password-protected sections, backups, keyboard shortcuts and import; the "coming soon" list is gone, and the Welcome page no longer says sync is coming later.
+
 ## 0.6.1 (2026-12-03)
 
 Select several pages at once.
