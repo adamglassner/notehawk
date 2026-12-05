@@ -321,13 +321,10 @@ public sealed partial class HtmlToFlow
         }
         if (tag == "center") p.TextAlignment = TextAlignment.Center;
         string align = (StyleValue(node, "text-align") ?? node.GetAttributeValue("align", "")).ToLowerInvariant();
-        p.TextAlignment = align switch
-        {
-            "center" => TextAlignment.Center,
-            "right" => TextAlignment.Right,
-            "justify" => TextAlignment.Justify,
-            _ => p.TextAlignment,
-        };
+        // Only when the page says so (reading p.TextAlignment here gave the document's default, justified).
+        if (align is "center") p.TextAlignment = TextAlignment.Center;
+        else if (align is "right") p.TextAlignment = TextAlignment.Right;
+        else if (align is "justify") p.TextAlignment = TextAlignment.Justify;
         if (ParseColor(StyleValue(node, "background-color") ?? "") is Color bg && !IsWhite(bg))
         {
             p.Background = new SolidColorBrush(Color.FromArgb(0x33, bg.R, bg.G, bg.B));

@@ -9,6 +9,7 @@ Everything that was still "coming soon": drawings, audio recordings, search insi
 - **Search inside pictures and PDFs:** NoteHawk reads the words in your pictures and in attached PDFs with Windows' own text recognition, in the background, and search finds them ("Found in a picture or PDF"). What it reads stays on this PC; pages in password-protected sections aren't read.
 - **Web clipper:** Home › **Clip web page**, the New note menu, or **Ctrl+Shift+W**. Paste an address (it's filled in if you just copied one) and keep the **Article** (no menus, ads or comments), the **Full page**, or a **Bookmark** with the title, summary and main picture. Pictures come along, links still work, and each clip starts with a link back to the page and gets the "web clip" tag.
 - **Comments:** select words and click the comment button (or **Ctrl+Alt+M**, or right-click › Comment on this) to comment on them, or comment on the whole page. Reply, resolve and reopen, edit or delete your own; click a comment's quote to jump to those words. Pages with open comments show a count in the page list. In shared notebooks everyone sees comments, and people who can only view can comment too (needs NoteHawk Server 1.2.0).
+- Links in imported web pages (and clips) are real links you can click, and imported text is no longer justified.
 - Removed the last "coming soon" buttons and placeholder pages.
 
 ## 0.7.0 (2026-12-03)
