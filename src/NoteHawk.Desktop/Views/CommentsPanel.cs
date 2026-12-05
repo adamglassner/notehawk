@@ -64,8 +64,8 @@ public sealed class CommentsPanel : Border
         _quoteChip.Child = quoteRow;
         compose.Children.Add(_quoteChip);
         compose.Children.Add(Ui.HintBox(_box, "Add a comment… (Ctrl+Enter)", glyph: null));
-        _box.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Post(); } };
-        var post = Ui.Btn(Ic.CommentAdd, "Comment", Post, "PrimaryButton").Also(b => { b.HorizontalAlignment = HorizontalAlignment.Right; b.Margin = new Thickness(0, 8, 0, 0); b.Padding = new Thickness(12, 6, 12, 6); });
+        _box.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; _ = Post(); } };
+        var post = Ui.Btn(Ic.CommentAdd, "Comment", () => Post(), "PrimaryButton").Also(b => { b.HorizontalAlignment = HorizontalAlignment.Right; b.Margin = new Thickness(0, 8, 0, 0); b.Padding = new Thickness(12, 6, 12, 6); });
         compose.Children.Add(post);
         DockPanel.SetDock(compose, Dock.Bottom);
         dock.Children.Add(compose);

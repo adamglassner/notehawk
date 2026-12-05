@@ -622,7 +622,7 @@ public sealed partial class NoteEditor : DockPanel
         row.Children.Add(Cmd(Ic.Math, "Equation, like x^2 + y^2 = r^2", InsertMath));
         row.Children.Add(Ui.Separator());
         row.Children.Add(Cmd(Ic.Header, "Outline: headings in this page; jump to them and fold sections", ToggleOutline));
-        row.Children.Add(Cmd(Ic.Ink, "Drawing: draw or write by hand with a pen, highlighter and eraser", InsertDrawing));
+        row.Children.Add(Cmd(Ic.Ink, "Drawing: draw or write by hand with a pen, highlighter and eraser", () => InsertDrawing()));
         row.Children.Add(Cmd(Ic.Mic, "Record audio into this page", ToggleRecording));
         row.Children.Add(Cmd(Ic.Comment, "Comments (Ctrl+Alt+M): comment on what's selected, or on the page", CommentOnSelection));
         bar.Child = row;

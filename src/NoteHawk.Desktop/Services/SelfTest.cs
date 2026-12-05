@@ -837,7 +837,8 @@ public static class SelfTest
             var pts = new System.Windows.Input.StylusPointCollection();
             for (int i = 0; i <= 40; i++) pts.Add(new System.Windows.Input.StylusPoint(30 + i * 8, 120 + 60 * Math.Sin(i / 5.0)));
             view!.Canvas.Strokes.Add(new System.Windows.Ink.Stroke(pts) { DrawingAttributes = new System.Windows.Ink.DrawingAttributes { Color = System.Windows.Media.Color.FromRgb(0x25, 0x63, 0xEB), Width = 3, Height = 3 } });
-            var box = new System.Windows.Input.StylusPointCollection { new(60, 40), new(200, 40), new(200, 90), new(60, 90), new(60, 40) };
+            var box = new System.Windows.Input.StylusPointCollection();
+            foreach (var (x, y) in new[] { (60.0, 40.0), (200.0, 40.0), (200.0, 90.0), (60.0, 90.0), (60.0, 40.0) }) box.Add(new System.Windows.Input.StylusPoint(x, y));
             view.Canvas.Strokes.Add(new System.Windows.Ink.Stroke(box));
             await Idle();
             await Shot(window, "notehawk-drawing");
