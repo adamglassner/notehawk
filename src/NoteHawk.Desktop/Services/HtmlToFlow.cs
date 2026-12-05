@@ -37,11 +37,26 @@ public sealed partial class HtmlToFlow
         c.Walk(root, new Fmt());
         c.Flush();
         if (c._doc.Blocks.Count == 0) c._doc.Blocks.Add(new Paragraph());
+        LeftAlign(c._doc.Blocks); // FlowDocument text is justified unless told otherwise
         images = c.Images;
         return c._doc;
     }
 
     public static FlowDocument Convert(string html, Func<HtmlNode, string?> image) => Convert(html, image, out _);
+
+    private static void LeftAlign(IEnumerable<Block> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            if (block.ReadLocalValue(Block.TextAlignmentProperty) == DependencyProperty.UnsetValue) block.TextAlignment = TextAlignment.Left;
+            switch (block)
+            {
+                case List list: foreach (var li in list.ListItems) LeftAlign(li.Blocks); break;
+                case System.Windows.Documents.Section s: LeftAlign(s.Blocks); break;
+                case Table t: foreach (var g in t.RowGroups) foreach (var r in g.Rows) foreach (var cell in r.Cells) LeftAlign(cell.Blocks); break;
+            }
+        }
+    }
 
     /// <summary>The page's &lt;title&gt;, if it has one.</summary>
     public static string? TitleOf(string html)

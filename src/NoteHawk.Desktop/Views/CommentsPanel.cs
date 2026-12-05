@@ -29,7 +29,7 @@ public sealed class CommentsPanel : Border
     public CommentsPanel(NoteEditor editor)
     {
         _editor = editor;
-        Width = 300;
+        Width = 280;
         BorderThickness = new Thickness(1, 0, 0, 0);
         SetResourceReference(BorderBrushProperty, "Brush.Border");
         SetResourceReference(BackgroundProperty, "Brush.Surface");

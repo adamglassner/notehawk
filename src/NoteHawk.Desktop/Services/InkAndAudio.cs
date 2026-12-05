@@ -337,8 +337,9 @@ public static class AudioClips
 }
 
 /// <summary>The player shown for a recording: play/pause, a seek bar and the time.</summary>
-public sealed class AudioCard : Border
+public sealed class AudioCard : Grid
 {
+    private readonly Border _card = new();
     private static MediaPlayer? _player;
     private static AudioCard? _playing;
 
@@ -354,13 +355,15 @@ public sealed class AudioCard : Border
     {
         _holder = holder;
         _info = AudioClips.Parse(holder.Tag as string);
-        CornerRadius = new CornerRadius(12);
-        BorderThickness = new Thickness(1);
-        Padding = new Thickness(10, 8, 14, 8);
-        HorizontalAlignment = HorizontalAlignment.Left;
-        Width = 420;
-        SetResourceReference(BackgroundProperty, "Brush.Surface");
-        SetResourceReference(BorderBrushProperty, "Brush.Border");
+        // As wide as the page allows, up to 460.
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 460 });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.0001, GridUnitType.Star) });
+        _card.CornerRadius = new CornerRadius(12);
+        _card.BorderThickness = new Thickness(1);
+        _card.Padding = new Thickness(10, 8, 14, 8);
+        _card.SetResourceReference(Border.BackgroundProperty, "Brush.Surface");
+        _card.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
+        Children.Add(_card);
         System.Windows.Automation.AutomationProperties.SetName(this, "Recording " + _info?.Name);
 
         _play.Style = Ui.S("PrimaryButton");
@@ -385,7 +388,7 @@ public sealed class AudioCard : Border
         right.Children.Add(top);
         right.Children.Add(_seek);
         row.Children.Add(right);
-        Child = row;
+        _card.Child = row;
         ShowTime(0);
 
         _seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => _dragging = true));
