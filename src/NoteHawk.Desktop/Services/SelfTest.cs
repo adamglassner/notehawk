@@ -856,7 +856,7 @@ public static class SelfTest
             Expect(Embeds.Holders(printed).Any(h => h.Child is System.Windows.Controls.Image), "drawing not printed");
             string docx = Path.Combine(work, "drawing.docx");
             Exporter.ToDocx([note], docx, withTitles: true);
-            using (var z = System.IO.Compression.ZipFile.OpenRead(docx)) Expect(z.Entries.Any(e => e.FullName.StartsWith("word/media/")), "drawing not in the Word file");
+            using (var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(docx, false)) Expect(word.MainDocumentPart!.ImageParts.Any(), "drawing not in the Word file");
             ImageStore.CleanUnused(TimeSpan.Zero);
             Expect(File.Exists(Attachments.PathOf(info.Stored)), "clean-up removed a drawing in use");
         });
@@ -924,7 +924,8 @@ public static class SelfTest
             var article = await WebClipper.ClipHtmlAsync(html, url, ClipMode.Article, section);
             Expect(article.Title == "Ten tips for better sleep | Daily Health", $"title: {article.Title}");
             Expect(article.Text.Contains("regular schedule") && !article.Text.Contains("NAVTEXT") && !article.Text.Contains("ADTEXT") && !article.Text.Contains("FOOTERTEXT"), $"article text: {article.Text}");
-            Expect(article.Text.Contains("Clipped from health.example.com") && article.Xaml.Contains("https://health.example.com/guides/sleep"), "no source link or links not made absolute");
+            Expect(article.Text.Contains("Clipped from health.example.com"), "no source line");
+            Expect(article.Xaml.Contains("https://health.example.com/guides/sleep") && article.Xaml.Contains("https://health.example.com/articles/sleep"), "links not kept (or not made absolute)");
             Expect(ImageStore.NamesIn(article.Xaml).Any() && article.Tags.Contains("web clip"), "picture not kept or no tag");
             var full = await WebClipper.ClipHtmlAsync(html, url, ClipMode.FullPage, section);
             Expect(full.Text.Contains("NAVTEXT") && full.Text.Contains("regular schedule"), "full page missing text");
