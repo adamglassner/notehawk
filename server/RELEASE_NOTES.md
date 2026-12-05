@@ -8,6 +8,7 @@ Then open `http://<server>:8686` to create the admin account, and make an invite
 
 ## What's new
 
+- 1.2.0: people who can only view a shared notebook can comment on its pages (NoteHawk 0.8).
 - 1.1.0: files can be up to 100 MB (for NoteHawk 0.7's attachments).
 
 - First release. Accounts with invites or open sign-up, end-to-end encrypted sync of notebooks, sections, pages, pictures, templates, saved searches and the Trash; shared notebooks with Can edit / Can view, invitations, and end-to-end encrypted keys for each shared notebook; recovery keys; a web panel (overview, users, shared notebooks, devices, invites, settings, logs, backup, stop and restart); Windows service, Linux systemd service and Docker image for x64 and ARM64. Needs NoteHawk 0.6.0 or later.

@@ -472,6 +472,43 @@ public static class NoteStore
         Commit();
     }
 
+    // ----- Comments (0.8) -----
+
+    /// <summary>Who you are in comments: your NoteHawk Server username, or "" when sync isn't set up.</summary>
+    public static string Me => SyncService.Settings.Username ?? "";
+
+    public static Comment AddComment(Note note, string text, string quote = "", Guid? replyTo = null)
+    {
+        var c = new Comment { Author = Me, Text = text.Trim(), Quote = quote.Trim(), ReplyTo = replyTo };
+        note.Comments.Add(c);
+        Commit();
+        return c;
+    }
+
+    public static void ResolveComment(Note note, Comment c, bool resolved = true)
+    {
+        c.Resolved = resolved;
+        c.Edited = DateTime.Now;
+        Commit();
+    }
+
+    public static void EditComment(Note note, Comment c, string text)
+    {
+        c.Text = text.Trim();
+        c.Edited = DateTime.Now;
+        Commit();
+    }
+
+    /// <summary>Deletes a comment and its replies.</summary>
+    public static void DeleteComment(Note note, Comment c)
+    {
+        note.Comments.RemoveAll(x => x.Id == c.Id || x.ReplyTo == c.Id);
+        Commit();
+    }
+
+    /// <summary>Open threads (not resolved) on a page.</summary>
+    public static int OpenComments(Note note) => note.Comments.Count(c => c.ReplyTo == null && !c.Resolved);
+
     // ----- Search and sorting -----
 
     /// <summary>

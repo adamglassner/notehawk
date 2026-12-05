@@ -102,6 +102,8 @@ public static class Embeds
             if (holder.Child != null) continue;
             string tag = (string)holder.Tag;
             if (tag.StartsWith(AttachPrefix)) holder.Child = Attachments.Card(holder, tag);
+            else if (tag.StartsWith(InkBlocks.Prefix)) holder.Child = new InkBlockView(holder);
+            else if (tag.StartsWith(AudioClips.Prefix)) holder.Child = new AudioCard(holder);
             else if (tag.StartsWith(MathPrefix)) holder.Child = MathRender.Render(tag[MathPrefix.Length..]);
             if (tag.StartsWith(MathPrefix)) MathRender.Hook(holder);
         }
@@ -141,6 +143,8 @@ public static class Embeds
         {
             string tag = (string)h.Tag;
             if (Attachments.Parse(tag) is { } a) sb.Append('\n').Append("📎 ").Append(a.Name);
+            else if (AudioClips.Parse(tag) is { } rec) sb.Append('\n').Append("🎙 ").Append(rec.Name);
+            else if (tag.StartsWith(InkBlocks.Prefix)) sb.Append('\n').Append("✏ Drawing");
             else if (tag.StartsWith(MathPrefix)) sb.Append('\n').Append(tag[MathPrefix.Length..]);
         }
         return sb.ToString();
@@ -174,7 +178,8 @@ public static class Attachments
 
     public sealed record Info(string Stored, string Name, long Size);
 
-    private static readonly Regex StoredPattern = new(@"attach:([0-9a-f]{24}(?:\.[a-z0-9]{1,10})?)\|", RegexOptions.Compiled);
+    // Attached files, drawings (ink:) and recordings (audio:) all keep their file in the attachments folder.
+    private static readonly Regex StoredPattern = new(@"(?:attach|ink|audio):([0-9a-f]{24}(?:\.[a-z0-9]{1,10})?)\|", RegexOptions.Compiled);
 
     public static IEnumerable<string> NamesIn(string? xaml) =>
         string.IsNullOrEmpty(xaml) ? [] : StoredPattern.Matches(xaml).Select(m => m.Groups[1].Value);

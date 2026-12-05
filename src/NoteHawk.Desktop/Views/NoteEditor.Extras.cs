@@ -134,6 +134,140 @@ public sealed partial class NoteEditor
 
     // ===== Equations =====
 
+    // ===== Comments =====
+
+    private CommentsPanel _comments = null!;
+    public CommentsPanel Comments => _comments;
+
+    public void ToggleComments()
+    {
+        App.Settings.ShowComments = !App.Settings.ShowComments;
+        App.Settings.Save();
+        _comments.Visibility = App.Settings.ShowComments ? Visibility.Visible : Visibility.Collapsed;
+        _comments.Refresh();
+    }
+
+    /// <summary>Opens the comments and starts one about the selected words (comments work in view-only pages too).</summary>
+    public void CommentOnSelection()
+    {
+        if (Note == null) return;
+        if (!App.Settings.ShowComments) ToggleComments();
+        _comments.StartComment(Body.Selection.IsEmpty ? "" : Body.Selection.Text);
+    }
+
+    /// <summary>Selects the first place these words appear in the page and scrolls to it.</summary>
+    public bool Reveal(string words)
+    {
+        var range = FindText(Body.Document, words.TrimEnd('…'));
+        if (range == null) { Toaster.Show("Those words aren't in the page anymore."); return false; }
+        Body.Focus();
+        Body.Selection.Select(range.Start, range.End);
+        range.Start.Paragraph?.BringIntoView();
+        return true;
+    }
+
+    /// <summary>Finds text even when it spans several runs (bold words and so on).</summary>
+    public static TextRange? FindText(FlowDocument doc, string text)
+    {
+        if (text.Length == 0) return null;
+        var runs = new List<(TextPointer Start, int Offset)>();
+        var sb = new System.Text.StringBuilder();
+        for (var p = doc.ContentStart; p != null && p.CompareTo(doc.ContentEnd) < 0; p = p.GetNextContextPosition(LogicalDirection.Forward))
+        {
+            if (p.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+            {
+                string t = p.GetTextInRun(LogicalDirection.Forward);
+                runs.Add((p, sb.Length));
+                sb.Append(t);
+            }
+            else if (p.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart && p.GetAdjacentElement(LogicalDirection.Forward) is Paragraph or LineBreak)
+                sb.Append(' ');
+        }
+        string all = sb.ToString();
+        int at = all.IndexOf(text, StringComparison.CurrentCultureIgnoreCase);
+        if (at < 0) at = all.IndexOf(text.Trim(), StringComparison.CurrentCultureIgnoreCase);
+        if (at < 0) return null;
+        TextPointer? Map(int index)
+        {
+            for (int i = runs.Count - 1; i >= 0; i--)
+                if (runs[i].Offset <= index) return runs[i].Start.GetPositionAtOffset(index - runs[i].Offset);
+            return null;
+        }
+        var start = Map(at);
+        var end = Map(at + text.Trim().Length);
+        return start != null && end != null ? new TextRange(start, end) : null;
+    }
+
+    // ===== Drawing and recording =====
+
+    private readonly RecordBar _recBar = new();
+    private readonly System.Windows.Threading.DispatcherTimer _recTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private Note? _recNote;
+
+    public RecordBar Recording => _recBar;
+
+    /// <summary>Adds a drawing sheet after the caret.</summary>
+    public Border? InsertDrawing()
+    {
+        if (_readOnly || Note == null) return null;
+        var holder = InkBlocks.Insert(Body);
+        Changed();
+        return holder;
+    }
+
+    public void ToggleRecording()
+    {
+        if (Recorder.Recording) { StopRecording(); return; }
+        if (_readOnly || Note == null) return;
+        if (Recorder.Start() is { } error) { Toaster.Show(error); return; }
+        _recNote = Note;
+        _recBar.Show(() => StopRecording(), () => CancelRecording());
+        if (_recTimer.Tag == null) { _recTimer.Tag = true; _recTimer.Tick += (_, _) => _recBar.Update(Recorder.Elapsed); }
+        _recTimer.Start();
+    }
+
+    private void CancelRecording()
+    {
+        Recorder.Cancel();
+        _recTimer.Stop();
+        _recBar.Hide();
+        Toaster.Show("Recording discarded");
+    }
+
+    private void StopRecording()
+    {
+        double seconds = Recorder.Elapsed.TotalSeconds;
+        string? wav = Recorder.Stop();
+        _recTimer.Stop();
+        _recBar.Hide();
+        if (wav == null) { Toaster.Show("Couldn't save the recording."); return; }
+        if (Note != _recNote || Note == null) { Toaster.Show("The recording's page isn't open, so it wasn't added."); return; }
+        string name = $"Recording {DateTime.Now.ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.GetCultureInfo("en-US"))}";
+        AddRecording(wav, name, seconds);
+    }
+
+    /// <summary>Puts a sound file into the page as a recording, then shrinks it to .m4a in the background.</summary>
+    public Border? AddRecording(string file, string name, double seconds)
+    {
+        var holder = AudioClips.Insert(Body, file, name, seconds);
+        if (holder == null) return null;
+        Changed();
+        Toaster.Show($"Added a {AudioClips.Clock(seconds)} recording");
+        if (Path.GetExtension(file).Equals(".wav", StringComparison.OrdinalIgnoreCase)) _ = ShrinkAsync(holder, file, name, seconds);
+        return holder;
+    }
+
+    private static async Task ShrinkAsync(Border holder, string wav, string name, double seconds)
+    {
+        string before = holder.Tag as string ?? "";
+        var m4a = await AudioClips.Compress(wav);
+        if (m4a == null || holder.Tag as string != before || holder.Parent == null) return;
+        if (Attachments.Save(m4a) is not { } saved) return;
+        holder.Tag = AudioClips.Tag(new AudioClips.Info(saved.Stored, name, saved.Size, seconds));
+        holder.Child = new AudioCard(holder);
+        Embeds.Touch(holder);
+    }
+
     private void InsertMath()
     {
         if (MathDialog.Ask() is not { Length: > 0 } source) return;

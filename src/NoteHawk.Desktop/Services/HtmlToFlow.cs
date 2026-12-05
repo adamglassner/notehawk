@@ -37,11 +37,26 @@ public sealed partial class HtmlToFlow
         c.Walk(root, new Fmt());
         c.Flush();
         if (c._doc.Blocks.Count == 0) c._doc.Blocks.Add(new Paragraph());
+        LeftAlign(c._doc.Blocks); // FlowDocument text is justified unless told otherwise
         images = c.Images;
         return c._doc;
     }
 
     public static FlowDocument Convert(string html, Func<HtmlNode, string?> image) => Convert(html, image, out _);
+
+    private static void LeftAlign(IEnumerable<Block> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            if (block.ReadLocalValue(Block.TextAlignmentProperty) == DependencyProperty.UnsetValue) block.TextAlignment = TextAlignment.Left;
+            switch (block)
+            {
+                case List list: foreach (var li in list.ListItems) LeftAlign(li.Blocks); break;
+                case System.Windows.Documents.Section s: LeftAlign(s.Blocks); break;
+                case Table t: foreach (var g in t.RowGroups) foreach (var r in g.Rows) foreach (var cell in r.Cells) LeftAlign(cell.Blocks); break;
+            }
+        }
+    }
 
     /// <summary>The page's &lt;title&gt;, if it has one.</summary>
     public static string? TitleOf(string html)
@@ -63,6 +78,8 @@ public sealed partial class HtmlToFlow
         public double? Size { get; init; }
         public string? Font { get; init; }
         public bool Pre { get; init; }
+        /// <summary>Web address of the link the text is in (0.8: links stay clickable).</summary>
+        public Uri? Link { get; init; }
     }
 
     private static readonly HashSet<string> BlockTags = ["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "li", "tr", "section", "article", "header", "footer", "address", "center", "dd", "dt", "figure", "figcaption"];
@@ -210,6 +227,18 @@ public sealed partial class HtmlToFlow
         if (fmt.Back is Color b && !IsWhite(b)) run.Background = new SolidColorBrush(Color.FromArgb(0x66, b.R, b.G, b.B));
         if (fmt.Size is double size && Math.Abs(size - 15) > 0.5) run.FontSize = Math.Clamp(size, 8, 72);
         if (!string.IsNullOrWhiteSpace(fmt.Font)) run.FontFamily = new FontFamily(fmt.Font);
+        if (fmt.Link is { } uri)
+        {
+            // Next to the previous piece of the same link: add to it, so one link stays one link.
+            if (Para().Inlines.LastInline is Hyperlink last && last.NavigateUri == uri) last.Inlines.Add(run);
+            else
+            {
+                var link = new Hyperlink(run) { NavigateUri = uri, TextDecorations = null }; // the run has its own underline
+                if (run.Foreground != null) link.Foreground = run.Foreground;
+                Para().Inlines.Add(link);
+            }
+            return;
+        }
         Para().Inlines.Add(run);
     }
 
@@ -228,7 +257,11 @@ public sealed partial class HtmlToFlow
             "i" or "em" or "cite" => fmt with { Italic = true },
             "u" or "ins" => fmt with { Underline = true },
             "s" or "strike" or "del" => fmt with { Strike = true },
-            "a" => fmt with { Underline = true, Color = Color.FromRgb(0x2F, 0x7F, 0xD8) },
+            "a" => fmt with
+            {
+                Underline = true, Color = Color.FromRgb(0x2F, 0x7F, 0xD8),
+                Link = Uri.TryCreate(node.GetAttributeValue("href", ""), UriKind.Absolute, out var href) && href.Scheme is "http" or "https" or "mailto" ? href : fmt.Link,
+            },
             "code" or "tt" or "kbd" => fmt with { Font = "Consolas" },
             "pre" => fmt with { Font = "Consolas", Pre = true },
             "h1" => fmt with { Bold = true, Size = 26 },
@@ -288,13 +321,10 @@ public sealed partial class HtmlToFlow
         }
         if (tag == "center") p.TextAlignment = TextAlignment.Center;
         string align = (StyleValue(node, "text-align") ?? node.GetAttributeValue("align", "")).ToLowerInvariant();
-        p.TextAlignment = align switch
-        {
-            "center" => TextAlignment.Center,
-            "right" => TextAlignment.Right,
-            "justify" => TextAlignment.Justify,
-            _ => p.TextAlignment,
-        };
+        // Only when the page says so (reading p.TextAlignment here gave the document's default, justified).
+        if (align is "center") p.TextAlignment = TextAlignment.Center;
+        else if (align is "right") p.TextAlignment = TextAlignment.Right;
+        else if (align is "justify") p.TextAlignment = TextAlignment.Justify;
         if (ParseColor(StyleValue(node, "background-color") ?? "") is Color bg && !IsWhite(bg))
         {
             p.Background = new SolidColorBrush(Color.FromArgb(0x33, bg.R, bg.G, bg.B));

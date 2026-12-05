@@ -100,7 +100,7 @@ public sealed class SearchQuery
         var n = x.Note;
         if (Words.Length > 0)
         {
-            string hay = $"{n.Title}\n{n.Text}\n{string.Join(' ', n.Tags)}\n{x.Book.Name}\n{x.Section.Name}";
+            string hay = $"{n.Title}\n{n.Text}\n{string.Join(' ', n.Tags)}\n{x.Book.Name}\n{x.Section.Name}\n{(x.Section.Lock == null ? TextScan.TextFor(n) : "")}";
             if (!Words.All(w => hay.Contains(w, StringComparison.CurrentCultureIgnoreCase))) return false;
         }
         foreach (var t in Tags)

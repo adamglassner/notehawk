@@ -66,7 +66,7 @@ public sealed class HomeView : UserControl
         actions.Children.Add(HeroAction(Ic.NoteAdd, "New note", () => MainWindow.Instance?.NewNote()));
         actions.Children.Add(HeroAction(Ic.Task, "My tasks", () => MainWindow.Instance?.GoTo("tasks")));
         actions.Children.Add(HeroAction(Ic.Search, "Search", () => MainWindow.Instance?.OpenSearch()));
-        actions.Children.Add(HeroAction(Ic.Globe, "Clip web page", () => Toaster.Soon("The web clipper")));
+        actions.Children.Add(HeroAction(Ic.WebClip, "Clip web page", () => ClipDialog.Run()));
         DockPanel.SetDock(actions, Dock.Right);
         dock.Children.Add(actions);
 

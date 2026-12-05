@@ -96,6 +96,13 @@ public static class Exporter
                         Blocks(item.Blocks, paras, kind, id, ref listId, list == ListKind.None ? 0 : level + 1);
                     break;
                 }
+                case Wpf.BlockUIContainer { Child: System.Windows.Controls.Border inkHolder } when InkBlocks.Parse(inkHolder.Tag as string) is { } ink:
+                    if (InkBlocks.RenderToFile(ink.Stored, out double iw, out double ih) is { } png)
+                        paras.Add(new XPara { Runs = [new XRun { ImagePath = png, ImageW = Math.Min(iw, 600), ImageH = ih * Math.Min(iw, 600) / iw }] });
+                    break;
+                case Wpf.BlockUIContainer { Child: System.Windows.Controls.Border recHolder } when AudioClips.Parse(recHolder.Tag as string) is { } rec:
+                    paras.Add(new XPara { Runs = [new XRun { Text = $"🎙 {rec.Name} ({AudioClips.Clock(rec.Seconds)})" }] });
+                    break;
                 case Wpf.BlockUIContainer { Child: System.Windows.Controls.Border holder } when Attachments.Parse(holder.Tag as string) is { } file:
                     paras.Add(new XPara { Runs = [new XRun { Text = $"📎 {file.Name} ({Attachments.Size(file.Size)})" }] });
                     break;

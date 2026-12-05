@@ -18,6 +18,51 @@ public static class SelfTest
     public static string? OutputFile { get; set; }
     public static bool IsRunning => OutputFile != null;
 
+    private static void Log(string line) => Lines.Add(line);
+
+    private static void WriteTone(string path, double seconds)
+    {
+        const int rate = 22050;
+        int n = (int)(rate * seconds);
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write("RIFF"u8.ToArray()); w.Write(36 + n * 2); w.Write("WAVE"u8.ToArray());
+        w.Write("fmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8.ToArray()); w.Write(n * 2);
+        for (int i = 0; i < n; i++) w.Write((short)(Math.Sin(2 * Math.PI * 440 * i / rate) * 6000));
+    }
+
+    private static byte[] PngBytes(int width, int height)
+    {
+        var bmp = new System.Windows.Media.Imaging.WriteableBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null);
+        var pixels = new int[width * height];
+        for (int i = 0; i < pixels.Length; i++) pixels[i] = i % width < width / 2 ? 0x6D4AFF : 0x2BB673;
+        bmp.WritePixels(new Int32Rect(0, 0, width, height), pixels, width * 4, 0);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
+    private static void WriteTextPicture(string path, string text)
+    {
+        var ft = new System.Windows.Media.FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new System.Windows.Media.Typeface("Arial"), 48, System.Windows.Media.Brushes.Black, 1.0);
+        int w = (int)ft.Width + 80, h = (int)ft.Height + 80;
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, w, h));
+            dc.DrawText(ft, new Point(40, 40));
+        }
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(dv);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
     private static readonly List<string> Lines = [];
     private static int _failures;
 
@@ -777,6 +822,157 @@ public static class SelfTest
             d.Close();
         });
 
+        // ===== 0.8.0 =====
+        await Check("drawing: draw, save, reload, print and export", async () =>
+        {
+            var note = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Drawing page", "A sketch below");
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            var holder = ed.InsertDrawing();
+            await Idle();
+            var view = holder!.Child as InkBlockView;
+            Expect(view != null && view.IsDrawing, "drawing didn't open for drawing");
+            var pts = new System.Windows.Input.StylusPointCollection();
+            for (int i = 0; i <= 40; i++) pts.Add(new System.Windows.Input.StylusPoint(30 + i * 8, 120 + 60 * Math.Sin(i / 5.0)));
+            view!.Canvas.Strokes.Add(new System.Windows.Ink.Stroke(pts) { DrawingAttributes = new System.Windows.Ink.DrawingAttributes { Color = System.Windows.Media.Color.FromRgb(0x25, 0x63, 0xEB), Width = 3, Height = 3 } });
+            var box = new System.Windows.Input.StylusPointCollection();
+            foreach (var (x, y) in new[] { (60.0, 40.0), (200.0, 40.0), (200.0, 90.0), (60.0, 90.0), (60.0, 40.0) }) box.Add(new System.Windows.Input.StylusPoint(x, y));
+            view.Canvas.Strokes.Add(new System.Windows.Ink.Stroke(box));
+            await Idle();
+            await Shot(window, "notehawk-drawing");
+            view.StopDrawing();
+            ed.Flush();
+            var info = InkBlocks.Parse(Embeds.Holders(ed.Body.Document).First(h => ((string)h.Tag).StartsWith(InkBlocks.Prefix)).Tag as string);
+            Expect(info != null && info.Stored.EndsWith(".isf") && File.Exists(Attachments.PathOf(info.Stored)), "ink not saved to a file");
+            Expect(note.Xaml.Contains("ink:") && Attachments.NamesIn(note.Xaml).Contains(info!.Stored), "ink not in the page (or not synced/kept)");
+            Expect(InkBlocks.Load(info.Stored).Count == 2, "strokes didn't come back");
+            var doc = NoteEditor.LoadDocument(note.Xaml);
+            Embeds.Rehydrate(doc);
+            Expect(Embeds.Holders(doc).Any(h => h.Child is InkBlockView), "drawing not rebuilt on reload");
+            Expect(InkBlocks.Render(info.Stored, out double w, out _) != null && w > 200, "drawing doesn't render as a picture");
+            var printed = PrintUi.Build([note], PrintUi.Letter);
+            Expect(Embeds.Holders(printed).Any(h => h.Child is System.Windows.Controls.Image), "drawing not printed");
+            string docx = Path.Combine(work, "drawing.docx");
+            Exporter.ToDocx([note], docx, withTitles: true);
+            using (var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(docx, false)) Expect(word.MainDocumentPart!.ImageParts.Any(), "drawing not in the Word file");
+            ImageStore.CleanUnused(TimeSpan.Zero);
+            Expect(File.Exists(Attachments.PathOf(info.Stored)), "clean-up removed a drawing in use");
+        });
+
+        await Check("audio recording: add a recording, player card, saved and searchable", async () =>
+        {
+            var note = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Meeting audio", "Recorded below");
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            string wav = Path.Combine(work, "tone.wav");
+            WriteTone(wav, seconds: 2);
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            var holder = ed.AddRecording(wav, "Recording Dec 5, 9:14 AM", 2);
+            Expect(holder?.Child is AudioCard, "no player card");
+            for (int i = 0; i < 40 && AudioClips.Parse(holder!.Tag as string)!.Stored.EndsWith(".wav"); i++) await Task.Delay(250); // shrinking to .m4a, if Windows can
+            await Idle();
+            await Shot(window, "notehawk-audio");
+            ed.Flush();
+            var rec = AudioClips.Parse(holder!.Tag as string)!;
+            Expect(File.Exists(Attachments.PathOf(rec.Stored)) && rec.Seconds == 2, "recording not saved");
+            Log($"  recording stored as {Path.GetExtension(rec.Stored)} ({Attachments.Size(rec.Size)}); microphone here: {Recorder.HasMicrophone}");
+            Expect(note.Xaml.Contains("audio:") && note.Text.Contains("Recording Dec 5"), "recording not in the page or not searchable");
+            Expect(Attachments.NamesIn(note.Xaml).Contains(rec.Stored), "recording file wouldn't sync");
+            Expect(!Recorder.Recording, "recorder left running");
+        });
+
+        await Check("search finds words in pictures (Windows text recognition)", async () =>
+        {
+            string png = Path.Combine(work, "invoice.png");
+            WriteTextPicture(png, "INVOICE NUMBER 4471\nPAID IN FULL");
+            var note = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Scanned receipt", "See the picture");
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            ed.Body.CaretPosition = ed.Body.Document.ContentEnd;
+            ed.InsertImageFile(png);
+            ed.Flush();
+            if (!TextScan.Available) { Log("  (Windows text recognition isn't installed on this PC: skipped)"); return; }
+            await TextScan.ScanNewAsync();
+            Expect(TextScan.TextFor(note).Contains("4471"), $"picture text not read: '{TextScan.TextFor(note)}'");
+            Expect(NoteStore.Search("4471").Any(x => x.Note == note), "search didn't find the words in the picture");
+            window.OpenSearch("4471");
+            await Idle();
+            await Shot(window, "notehawk-search-pictures");
+        });
+
+        await Check("web clipper: article, full page and bookmark", async () =>
+        {
+            Expect(WebClipper.Normalize("example.com/a")?.AbsoluteUri == "https://example.com/a" && WebClipper.Normalize("not a url") == null, "address check");
+            string dot = Convert.ToBase64String(PngBytes(40, 30));
+            string html = $$"""
+                <html><head><title>Ten tips for better sleep | Daily Health</title>
+                <meta property="og:description" content="Simple habits that help you sleep through the night."></head>
+                <body><nav class="site-nav"><a href="/">Home</a> <a href="/news">Menu item NAVTEXT</a></nav>
+                <div class="ad-banner">BUY NOW ADTEXT</div>
+                <article><h1>Ten tips for better sleep</h1>
+                <p>Keep a regular schedule, even on weekends, so your body knows when it's time to rest and when to wake up.</p>
+                <p>Make your bedroom dark, quiet and cool, and keep screens out of it for an hour before bed.</p>
+                <p><img src="data:image/png;base64,{{dot}}" alt="chart"> Read more in <a href="/guides/sleep">our sleep guide</a>.</p></article>
+                <aside class="related">Related: RELATEDTEXT</aside><footer>Copyright FOOTERTEXT</footer></body></html>
+                """;
+            var section = NoteStore.DefaultSection().Section;
+            var url = new Uri("https://health.example.com/articles/sleep");
+            var article = await WebClipper.ClipHtmlAsync(html, url, ClipMode.Article, section);
+            Expect(article.Title == "Ten tips for better sleep | Daily Health", $"title: {article.Title}");
+            Expect(article.Text.Contains("regular schedule") && !article.Text.Contains("NAVTEXT") && !article.Text.Contains("ADTEXT") && !article.Text.Contains("FOOTERTEXT"), $"article text: {article.Text}");
+            Expect(article.Text.Contains("Clipped from health.example.com"), "no source line");
+            Expect(article.Xaml.Contains("https://health.example.com/guides/sleep") && article.Xaml.Contains("https://health.example.com/articles/sleep"), "links not kept (or not made absolute)");
+            Expect(ImageStore.NamesIn(article.Xaml).Any() && article.Tags.Contains("web clip"), "picture not kept or no tag");
+            var full = await WebClipper.ClipHtmlAsync(html, url, ClipMode.FullPage, section);
+            Expect(full.Text.Contains("NAVTEXT") && full.Text.Contains("regular schedule"), "full page missing text");
+            var mark = await WebClipper.ClipHtmlAsync(html, url, ClipMode.Bookmark, section);
+            Expect(mark.Text.Contains("Simple habits") && !mark.Text.Contains("regular schedule"), $"bookmark text: {mark.Text}");
+            window.OpenNote(article);
+            await Idle();
+            await Shot(window, "notehawk-web-clip");
+            var d = new ClipDialog("https://example.com/page");
+            d.Show();
+            await Idle();
+            d.Close();
+        });
+
+        await Check("comments: comment on words, reply, resolve, delete", async () =>
+        {
+            var note = NoteStore.AddNote(NoteStore.DefaultSection().Section, "Trip plan", "We leave Friday at 7 AM and drive to the lake.");
+            window.OpenNote(note);
+            await Idle();
+            var ed = Notes(window).Editor;
+            var range = NoteEditor.FindText(ed.Body.Document, "Friday at 7 AM");
+            Expect(range != null, "couldn't find the words");
+            ed.Body.Selection.Select(range!.Start, range.End);
+            ed.CommentOnSelection();
+            Expect(ed.Comments.Visibility == Visibility.Visible, "comments panel didn't open");
+            ed.Comments.Box.Text = "Can we leave at 8 instead?";
+            var c = ed.Comments.Post();
+            Expect(c != null && c.Quote == "Friday at 7 AM" && note.Comments.Count == 1, "comment not added");
+            NoteStore.AddComment(note, "Sure, 8 works.", replyTo: c!.Id);
+            var second = NoteStore.AddComment(note, "Should we bring the kayak?");
+            ed.Comments.Refresh();
+            await Idle();
+            await Shot(window, "notehawk-comments");
+            Expect(NoteStore.OpenComments(note) == 2, "open count");
+            NoteStore.ResolveComment(note, second);
+            Expect(NoteStore.OpenComments(note) == 1, "resolve");
+            Expect(ed.Reveal("Friday at 7 AM") && ed.Body.Selection.Text == "Friday at 7 AM", "showing the commented words");
+            NoteStore.DeleteComment(note, c);
+            Expect(note.Comments.Count == 1 && note.Comments[0] == second, "delete removes the comment and its replies");
+            NoteStore.SaveNow();
+            NoteStore.Load();
+            var again = NoteStore.FindNote(note.Id)!;
+            Expect(again.Comments.Count == 1 && again.Comments[0].Resolved, "comments not saved");
+            NoteStore.Commit();
+            ed.ToggleComments();
+        });
+
         await Check("page style and spelling dictionary", async () =>
         {
             App.Settings.EditorFont = "Georgia";
@@ -1445,6 +1641,16 @@ public static class SelfTest
                 await Idle();
                 await Shot(window, "notehawk-shared");
                 _ = new ShareDialog(NoteStore.Notebooks.First(b => b.Name == "Personal"));
+                // People who can only view can still comment, and the owner gets the comment.
+                var packing = trip.Sections.SelectMany(x => x.Notes).First(n => n.Title == "Packing list");
+                NoteStore.AddComment(packing, "Don't forget the hats", "Sunscreen");
+                await SyncService.SyncNowAsync();
+                var seen = await friendApi.SpaceChangesAsync(spaceId, 0);
+                var crec = seen.Changes.LastOrDefault(ch => ch.Collection == "comments");
+                Expect(crec is { Deleted: false }, "a viewer's comment didn't reach the shared notebook");
+                string cjson = NoteHawk.Sync.SyncAccount.OpenRecord(key, "comments", crec!.Id, crec.Payload!);
+                Expect(cjson.Contains("hats") && cjson.Contains(pageId.ToString()), "comment record");
+                Expect(seen.Changes.Where(ch => ch.Collection == "notes").All(ch => ch.Modified == ms), "a viewer changed the page");
                 await SyncService.LeaveAsync(trip);
                 Expect(!NoteStore.Notebooks.Contains(trip), "left notebook still here");
             });
@@ -1462,7 +1668,7 @@ public static class SelfTest
             });
         }
 
-        await Check("toast", async () => { Toaster.Soon("Self-test"); await Idle(); });
+        await Check("toast", async () => { Toaster.Show("Self-test"); await Idle(); });
 
         Lines.Add(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");
         try { File.WriteAllLines(OutputFile!, Lines); } catch { /* nothing else we can do */ }

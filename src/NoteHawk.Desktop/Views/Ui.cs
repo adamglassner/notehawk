@@ -75,29 +75,6 @@ public static class Ui
         return chip;
     }
 
-    /// <summary>A button that only says "&lt;feature&gt; is coming soon" when clicked.</summary>
-    public static Button SoonButton(string feature, string? glyph, string? label = null, string style = "GhostButton", string? tooltip = null)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        if (glyph != null) row.Children.Add(Icon(glyph, 15).Also(i => { if (label != null) i.Margin = new Thickness(0, 0, 7, 0); }));
-        if (label != null) row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        var b = new Button { Style = S(style), Content = row, Tag = feature, ToolTip = tooltip ?? feature };
-        System.Windows.Automation.AutomationProperties.SetName(b, label ?? feature);
-        b.Click += (s, _) => Toaster.Soon(s);
-        return b;
-    }
-
-    /// <summary>A small square toolbar button (formatting bar, list header).</summary>
-    public static Button ToolButton(string feature, string glyph, string? tooltip = null)
-    {
-        var b = SoonButton(feature, glyph, null, "BaseButton", tooltip);
-        b.Padding = new Thickness(7);
-        b.MinHeight = 32;
-        b.MinWidth = 32;
-        b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
-        return b;
-    }
-
     public static Border Separator(bool vertical = true)
     {
         var s = vertical
@@ -150,21 +127,6 @@ public static class Ui
     {
         tweak(element);
         return element;
-    }
-
-    /// <summary>A fake (read-only) search box that says search is coming soon when clicked.</summary>
-    public static Grid SearchBox(string placeholder, double width = double.NaN)
-    {
-        var grid = new Grid { Width = width, Cursor = System.Windows.Input.Cursors.Hand };
-        var box = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(34, 8, 10, 8) };
-        box.SetResourceReference(Border.BackgroundProperty, "Brush.Surface");
-        box.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
-        box.Child = Text(placeholder, muted: true);
-        grid.Children.Add(box);
-        grid.Children.Add(Icon(Ic.Search, 15, "Brush.TextMuted").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new Thickness(12, 0, 0, 0); }));
-        grid.MouseLeftButtonDown += (_, e) => { e.Handled = true; Toaster.Soon("Search"); };
-        System.Windows.Automation.AutomationProperties.SetName(grid, "Search");
-        return grid;
     }
 
     /// <summary>Page title + description on the left, buttons on the right.</summary>

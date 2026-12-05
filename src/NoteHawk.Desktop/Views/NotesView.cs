@@ -742,6 +742,8 @@ public sealed partial class NotesView : UserControl
         foot.Children.Add(Ui.Text(NoteFormat.Friendly(note.Edited), muted: true, size: 11.5));
         int open = NoteFormat.Tasks(note.Text).Count(t => !t.Done);
         if (open > 0) foot.Children.Add(Ui.Chip($"{open} to do", Ic.Task).Also(c => c.Margin = new Thickness(10, 0, 0, 0)));
+        int talk = NoteStore.OpenComments(note);
+        if (talk > 0) foot.Children.Add(Ui.Chip(talk.ToString(), Ic.Comment).Also(c => { c.Margin = new Thickness(6, 0, 0, 0); c.ToolTip = talk == 1 ? "1 open comment" : $"{talk} open comments"; }));
         else if (note.Tags.Count > 0) foot.Children.Add(Ui.Chip(note.Tags[0], Ic.Tag).Also(c => c.Margin = new Thickness(10, 0, 0, 0)));
         text.Children.Add(foot);
         // While selecting, a tick box sits at the left of each card.

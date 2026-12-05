@@ -4,20 +4,13 @@
 
 A free notes app for Windows from **Bytehawk Studio**, part of the Hawk suite. It works like Evernote and OneNote together: notebooks with OneNote-style section tabs and pages, an Evernote-style note list and Home dashboard, tags, tasks and search. It uses Bytehawk's Hawkline look (the same left sidebar as Guardrail EHS and WillowWallet).
 
-> **Version 0.7.0:** notebooks (in stacks), section groups, sections and pages with subpages; pictures, tables, code blocks, equations and attached files; checklists you can link to TaskHawk tasks, links between pages, an outline with folding, tags, favorites, saved searches and an archive. Find and replace, spell check, print with a preview, and your choice of font and page style. Password-protected sections like OneNote's. Templates, a calendar with daily journal pages, meeting notes and reminders, the Trash, page history and daily backups. Sync between your PCs and shared notebooks through your own [NoteHawk Server](server/README.md), end-to-end encrypted. Import from Evernote, OneNote and Word; export to Word and PDF. Ink, audio and more are still **coming soon**.
+> **Version 0.8.0:** notebooks (in stacks), section groups, sections and pages with subpages; pictures, tables, code blocks, equations, drawings, audio recordings and attached files; checklists you can link to TaskHawk tasks, links between pages, an outline with folding, tags, favorites, saved searches and an archive. Search that also finds words in pictures and PDFs, find and replace, spell check, print with a preview, and your choice of font and page style. A web clipper, comments on pages, and password-protected sections like OneNote's. Templates, a calendar with daily journal pages, meeting notes and reminders, the Trash, page history and daily backups. Sync between your PCs and shared notebooks through your own [NoteHawk Server](server/README.md), end-to-end encrypted. Import from Evernote, OneNote and Word; export to Word and PDF.
 
 ## Run it
 
 - **Installer:** `NoteHawk-<version>-Setup.exe` from Releases (or through the Bytehawk Studio Launcher).
 - **From source:** install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0), then double-click `run.bat`.
 - **Build the exe, zip and installer:** `.\build.ps1` (needs Inno Setup 6: `winget install JRSoftware.InnoSetup`).
-
-## Planned
-
-- Ink and audio recordings in pages
-- Search, including text in images and PDFs
-- Web clipper
-- Comments on shared pages
 
 ## Project layout
 
