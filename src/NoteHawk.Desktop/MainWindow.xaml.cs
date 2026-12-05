@@ -61,6 +61,7 @@ public partial class MainWindow : Window
             Reminders.Start();
             SyncService.Start();
             SectionLocks.Start();
+            TextScan.Start();
             // Daily backup: shortly after starting, then checked every hour.
             _backupTimer = new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.ApplicationIdle, (_, _) => Backups.BackUpIfDue(), Dispatcher);
             _backupTimer.Start();
@@ -116,7 +117,7 @@ public partial class MainWindow : Window
             "templates" => new TemplatesView(),
             "trash" => new TrashView(),
             "shared" => new SharedView(),
-            _ => new ComingSoonView(module),
+            _ => new HomeView(),
         };
         SetPage(page);
     }
@@ -489,6 +490,7 @@ public partial class MainWindow : Window
             var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             menu.Items.Add(NotesView.Item(Ic.NoteAdd, "New note", () => NewNote()));
             menu.Items.Add(NotesView.Item(Ic.Template, "New page from a template…", NewFromTemplate));
+            menu.Items.Add(NotesView.Item(Ic.WebClip, $"Clip a web page… ({Shortcuts.Display(Shortcuts.KeysFor("clip"))})", () => ClipDialog.Run()));
             menu.Items.Add(NotesView.Item(Ic.Journal, "Today's journal", OpenJournal));
             menu.Items.Add(NotesView.Item(Ic.BookAdd, "New notebook…", NewNotebook));
             menu.Items.Add(NotesView.Item(Ic.Import, "Import notes…", () => ImportDialog.Run()));
@@ -546,6 +548,7 @@ public partial class MainWindow : Window
         {
             case "new-note": NewNote(); return true;
             case "new-from-template": NewFromTemplate(); return true;
+            case "clip": ClipDialog.Run(); return true;
             case "search": OpenSearch(); return true;
             case "journal": OpenJournal(); return true;
             case "calendar": GoTo("calendar", force: true); return true;
@@ -557,6 +560,7 @@ public partial class MainWindow : Window
             case "print": PrintUi.Print(notes); return true;
             case "history": if (notes?.Current == null) return false; notes.ShowHistory(); return true;
             case "remind": if (notes?.Current == null) return false; notes.SetReminder(); return true;
+            case "comment": if (notes?.Current == null) return false; notes.Editor.CommentOnSelection(); return true;
         }
         return false;
     }

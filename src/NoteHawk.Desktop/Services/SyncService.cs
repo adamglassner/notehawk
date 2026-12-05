@@ -419,7 +419,7 @@ public static class SyncService
                         before.TryGetValue(key, out var local);
                         state.Hashes.TryGetValue(key, out var synced);
                         // (View-only notebooks can't be changed here, so the server's copy always wins.)
-                        bool changedHere = scope.CanWrite && (local != null ? Hash(local) != synced : synced != null);
+                        bool changedHere = (scope.CanWrite || c.Collection == "comments") && (local != null ? Hash(local) != synced : synced != null);
                         if (changedHere) continue;
                         if (c.Deleted)
                         {
@@ -452,15 +452,16 @@ public static class SyncService
         }
         Save();
 
-        // 2. Send what changed here.
-        if (!scope.CanWrite) return;
+        // 2. Send what changed here. (People who can only view a shared notebook send their comments only.)
+        bool commentsOnly = !scope.CanWrite;
         if (scope.Space is { Role: Roles.Owner } owned && NoteStore.Notebooks.FirstOrDefault(b => b.SpaceId == owned.Id) is { } ownBook && ownBook.Name != owned.Name)
         {
             await api.RenameSpaceAsync(owned.Id, SyncSharing.SealName(scope.Key, owned.Id, ownBook.Name));
             owned.Name = ownBook.Name;
         }
-        await UploadPicturesAsync(scope);
+        if (!commentsOnly) await UploadPicturesAsync(scope);
         var now = Snapshot(scope);
+        if (commentsOnly) now = now.Where(kv => kv.Key.StartsWith("comments/")).ToDictionary(kv => kv.Key, kv => kv.Value);
         var pending = new List<(string Key, string? Json, PushChange Change)>();
         long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var (key, json) in now)
@@ -469,7 +470,7 @@ public static class SyncService
             var (col, id) = Split(key);
             pending.Add((key, json, new PushChange(col, id, ms, false, SyncAccount.SealRecord(scope.Key, col, id, json))));
         }
-        foreach (var key in state.Hashes.Keys.Where(k => !now.ContainsKey(k)).ToList())
+        foreach (var key in state.Hashes.Keys.Where(k => !now.ContainsKey(k) && (!commentsOnly || k.StartsWith("comments/"))).ToList())
         {
             var (col, id) = Split(key);
             pending.Add((key, null, new PushChange(col, id, ms, true, null)));
@@ -513,6 +514,9 @@ public static class SyncService
         finally { _applying = false; }
     }
 
+    /// <summary>Comments on this page changed on another PC (raised on the UI thread).</summary>
+    public static event Action<Note>? CommentsArrived;
+
     // ===== What gets synced =====
 
     private static readonly string[] Derived = ["Changed", "DisplayTitle", "Snippet", "WordCount", "NoteCount", "LastEdited", "IsShared", "ReadOnly"];
@@ -539,8 +543,15 @@ public static class SyncService
 
     private static string NoteJson(Note n, Section s)
     {
-        var node = JsonNode.Parse(Clean(n))!.AsObject();
+        var node = JsonNode.Parse(Clean(n, "Comments"))!.AsObject(); // comments are records of their own
         node["SectionId"] = s.Id.ToString();
+        return node.ToJsonString();
+    }
+
+    private static string CommentJson(Comment c, Note n)
+    {
+        var node = JsonNode.Parse(Clean(c))!.AsObject();
+        node["NoteId"] = n.Id.ToString();
         return node.ToJsonString();
     }
 
@@ -573,13 +584,18 @@ public static class SyncService
         {
             d["sections/" + s.Id.ToString("N")] = SectionJson(s, book);
             if (s.Lock != null) continue; // its pages are inside the section's Lock, encrypted
-            foreach (var n in s.Notes) d["notes/" + n.Id.ToString("N")] = NoteJson(n, s);
+            foreach (var n in s.Notes)
+            {
+                d["notes/" + n.Id.ToString("N")] = NoteJson(n, s);
+                foreach (var c in n.Comments) d["comments/" + c.Id.ToString("N")] = CommentJson(c, n);
+            }
         }
     }
 
     // ===== Applying changes from the server =====
 
-    private static readonly PropertyInfo[] NoteProps = typeof(Note).GetProperties().Where(p => p.CanRead && p.CanWrite).ToArray();
+    // (Not Comments: they arrive as records of their own.)
+    private static readonly PropertyInfo[] NoteProps = typeof(Note).GetProperties().Where(p => p.CanRead && p.CanWrite && p.Name != nameof(Note.Comments)).ToArray();
     private static readonly PropertyInfo[] TemplateProps = typeof(NoteTemplate).GetProperties().Where(p => p.CanRead && p.CanWrite).ToArray();
 
     private static IEnumerable<Notebook> BooksIn(Scope scope) =>
@@ -688,6 +704,17 @@ public static class SyncService
                 if (MainWindow.Instance?.CurrentPage is Views.NotesView view && view.Current == note) view.Editor.Show(note);
                 return true;
             }
+            case "comments":
+            {
+                var dto = JsonSerializer.Deserialize<Comment>(json, Json);
+                if (dto == null || !Guid.TryParse((string?)node["NoteId"], out var noteId)) return false;
+                var (home, page) = FindNote(scope, noteId);
+                if (page == null || home?.Lock != null) return false;
+                int at = page.Comments.FindIndex(c => c.Id == dto.Id);
+                if (at >= 0) page.Comments[at] = dto; else page.Comments.Add(dto);
+                CommentsArrived?.Invoke(page);
+                return true;
+            }
             case "templates" when scope.Space == null:
             {
                 var dto = JsonSerializer.Deserialize<NoteTemplate>(json, Json);
@@ -740,6 +767,12 @@ public static class SyncService
                 if (MainWindow.Instance?.CurrentPage is Views.NotesView view && view.Current == note) view.Editor.Show(null);
                 home!.Notes.Remove(note);
                 return true;
+            case "comments":
+                foreach (var b in BooksIn(scope))
+                    foreach (var s in b.Sections)
+                        foreach (var n in s.Notes)
+                            if (n.Comments.RemoveAll(c => c.Id == gid) > 0) { CommentsArrived?.Invoke(n); return true; }
+                return false;
             case "templates": return NoteStore.MyTemplates.RemoveAll(t => t.Id == gid) > 0;
             case "searches": return NoteStore.SavedSearches.RemoveAll(t => t.Id == gid) > 0;
             case "trash": return NoteStore.Trash.RemoveAll(t => t.Id == gid) > 0;

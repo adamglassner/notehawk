@@ -98,6 +98,11 @@ public sealed class Note
     /// <summary>Link every checklist item on this page, including new ones.</summary>
     public bool LinkAll { get; set; }
 
+    // ----- Comments (0.8) -----
+    /// <summary>Comments and replies on this page. Each syncs as its own record, so people commenting at the same time
+    /// don't overwrite each other (and people who can only view a shared notebook can still comment).</summary>
+    public List<Comment> Comments { get; set; } = [];
+
     // ----- Calendar (0.6) -----
     /// <summary>When to remind about this page (local time), or null.</summary>
     public DateTime? Reminder { get; set; }
@@ -278,4 +283,20 @@ public static class NoteFormat
         }
         return s;
     }
+}
+
+/// <summary>A comment on a page, or a reply to one.</summary>
+public sealed class Comment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The comment this replies to (null for a new thread).</summary>
+    public Guid? ReplyTo { get; set; }
+    /// <summary>The NoteHawk Server username of whoever wrote it ("" = this PC, not signed in).</summary>
+    public string Author { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary>The words in the page it's about ("" = the whole page).</summary>
+    public string Quote { get; set; } = "";
+    public DateTime Created { get; set; } = DateTime.Now;
+    public DateTime Edited { get; set; } = DateTime.Now;
+    public bool Resolved { get; set; }
 }

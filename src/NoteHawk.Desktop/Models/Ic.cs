@@ -148,4 +148,17 @@ public static class Ic
     public const string TextFont = "\uE08D"; // text_font
     public const string MultiSelect = "\uE08E"; // multiselect_ltr
     public const string SelectAll = "\uE08F"; // select_all_on
+    public const string Highlighter = "\uE090"; // highlight
+    public const string Eraser = "\uE091"; // eraser
+    public const string Play = "\uE092"; // play
+    public const string Pause = "\uE093"; // pause
+    public const string Stop = "\uE094"; // stop
+    public const string Record = "\uE095"; // record
+    public const string Comment = "\uE096"; // comment
+    public const string CommentAdd = "\uE097"; // comment_add
+    public const string Reply = "\uE098"; // arrow_reply
+    public const string Quote = "\uE099"; // text_quote
+    public const string ImageSearch = "\uE09A"; // image_search
+    public const string WebClip = "\uE09B"; // web_asset
+    public const string Resolve = "\uE09C"; // checkmark_circle
 }

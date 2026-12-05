@@ -459,8 +459,18 @@ public static class PrintUi
         foreach (var head in Embeds.CodeSections(doc.Blocks).SelectMany(s => s.Blocks.OfType<BlockUIContainer>().Where(b => b.Tag as string == Embeds.CodeHeadTag)).ToList())
             head.SiblingBlocks?.Remove(head);
         foreach (var holder in Embeds.Holders(doc).ToList())
+        {
             if (Attachments.Parse(holder.Tag as string) is { } a)
                 holder.Child = new TextBlock { Text = $"📎 {a.Name} ({Attachments.Size(a.Size)})", Foreground = Brushes.Black, FontSize = 12 };
+            else if (AudioClips.Parse(holder.Tag as string) is { } rec)
+                holder.Child = new TextBlock { Text = $"🎙 {rec.Name} ({AudioClips.Clock(rec.Seconds)})", Foreground = Brushes.Black, FontSize = 12 };
+            else if (InkBlocks.Parse(holder.Tag as string) is { } ink)
+            {
+                var bmp = InkBlocks.Render(ink.Stored, out double w, out _);
+                double max = paper.Width - 144;
+                holder.Child = bmp == null ? null : new Image { Source = bmp, Width = Math.Min(w, max), HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform };
+            }
+        }
         return doc;
     }
 
@@ -575,5 +585,55 @@ public sealed class PrintPreviewWindow : Window
         dlg.PrintDocument(PrintUi.Paginator(_pages, _title, size), "NoteHawk · " + _title);
         Toaster.Show($"Sent {_title} to the printer");
         Close();
+    }
+}
+
+/// <summary>Shown under the toolbar while recording: a red dot, the time, Stop and Cancel.</summary>
+public sealed class RecordBar : Border
+{
+    private readonly TextBlock _time = Ui.Text("0:00", size: 14, weight: FontWeights.SemiBold);
+    private readonly System.Windows.Shapes.Ellipse _dot = new() { Width = 12, Height = 12, Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+    private Action? _stop, _cancel;
+
+    public RecordBar()
+    {
+        CornerRadius = new CornerRadius(12);
+        BorderThickness = new Thickness(1);
+        Padding = new Thickness(14, 6, 8, 6);
+        Margin = new Thickness(20, 0, 20, 6);
+        Visibility = Visibility.Collapsed;
+        SetResourceReference(BackgroundProperty, "Brush.Surface");
+        SetResourceReference(BorderBrushProperty, "Brush.Danger");
+        _dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Brush.Danger");
+        var row = new DockPanel();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(Ui.Btn(Ic.Stop, "Stop and add to page", () => _stop?.Invoke(), "PrimaryButton").Also(b => b.Padding = new Thickness(12, 6, 12, 6)));
+        buttons.Children.Add(Ui.Btn("", "Cancel", () => _cancel?.Invoke()).Also(b => { b.Margin = new Thickness(6, 0, 0, 0); b.Padding = new Thickness(10, 6, 10, 6); }));
+        DockPanel.SetDock(buttons, Dock.Right);
+        row.Children.Add(buttons);
+        row.Children.Add(_dot);
+        row.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Children = { Ui.Text("Recording", size: 14).Also(t => t.Margin = new Thickness(0, 0, 8, 0)), _time },
+        });
+        Child = row;
+        System.Windows.Automation.AutomationProperties.SetName(this, "Recording audio");
+    }
+
+    public void Show(Action stop, Action cancel)
+    {
+        _stop = stop;
+        _cancel = cancel;
+        _time.Text = "0:00";
+        Visibility = Visibility.Visible;
+    }
+
+    public void Hide() => Visibility = Visibility.Collapsed;
+
+    public void Update(TimeSpan elapsed)
+    {
+        _time.Text = AudioClips.Clock(elapsed.TotalSeconds);
+        _dot.Opacity = elapsed.Milliseconds < 500 ? 1 : 0.35; // blinks
     }
 }

@@ -13,6 +13,7 @@ public static class Shortcuts
     [
         new("new-note", "App", "New note", "Ctrl+N"),
         new("new-from-template", "App", "New page from a template", "Ctrl+Shift+N"),
+        new("clip", "App", "Clip a web page", "Ctrl+Shift+W", true),
         new("search", "App", "Search all notes", "Ctrl+F"),
         new("journal", "App", "Today's journal", "Ctrl+Shift+J"),
         new("calendar", "App", "Calendar", "Ctrl+Shift+C"),
@@ -24,6 +25,7 @@ public static class Shortcuts
         new("print", "Page", "Print", "Ctrl+P"),
         new("history", "Page", "Page history", "Ctrl+Shift+H"),
         new("remind", "Page", "Remind me", "Ctrl+Shift+R"),
+        new("comment", "Page", "Comment on what's selected", "Ctrl+Alt+M"),
 
         new("undo", "Editing", "Undo", "Ctrl+Z", false),
         new("redo", "Editing", "Redo", "Ctrl+Y", false),

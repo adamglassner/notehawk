@@ -120,7 +120,15 @@ public sealed class SearchView : UserControl
         top.Children.Add(Ui.Text($"{book.Name} › {section.Name}", muted: true, size: 11.5));
         sp.Children.Add(top);
         sp.Children.Add(Highlighted(note.DisplayTitle, words, 16, FontWeights.SemiBold).Also(t => t.Margin = new Thickness(0, 6, 0, 4)));
-        sp.Children.Add(Highlighted(Excerpt(note.Text, words), words, 13, FontWeights.Normal, muted: true));
+        // Found only in a picture or PDF: show those words.
+        string scanned = TextScan.TextFor(note);
+        bool inText = words.Length == 0 || words.Any(w => note.Text.Contains(w, StringComparison.CurrentCultureIgnoreCase) || note.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+        if (!inText && scanned.Length > 0 && words.Any(w => scanned.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            sp.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2), Children = { Ui.Icon(Ic.ImageSearch, 13, "Brush.Accent").Also(i => i.Margin = new Thickness(0, 0, 6, 0)), Ui.Text("Found in a picture or PDF", size: 11.5, weight: FontWeights.SemiBold).Also(t => t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent")) } });
+            sp.Children.Add(Highlighted(Excerpt(scanned, words), words, 13, FontWeights.Normal, muted: true));
+        }
+        else sp.Children.Add(Highlighted(Excerpt(note.Text, words), words, 13, FontWeights.Normal, muted: true));
         if (note.Tags.Count > 0)
         {
             var tags = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };

@@ -53,6 +53,9 @@ ICONS = [
     ('TableDelete', 'table_dismiss'), ('ArrowUp', 'arrow_up'), ('ArrowDown', 'arrow_down'), ('ShieldLock', 'shield_lock'),
     ('Open', 'open'), ('Upload', 'arrow_upload'), ('TextFont', 'text_font'), ('MultiSelect', 'multiselect_ltr'),
     ('SelectAll', 'select_all_on'),
+    ('Highlighter', 'highlight'), ('Eraser', 'eraser'), ('Play', 'play'), ('Pause', 'pause'), ('Stop', 'stop'),
+    ('Record', 'record'), ('Comment', 'comment'), ('CommentAdd', 'comment_add'), ('Reply', 'arrow_reply'),
+    ('Quote', 'text_quote'), ('ImageSearch', 'image_search'), ('WebClip', 'web_asset'), ('Resolve', 'checkmark_circle'),
 ]
 CP = {name: 0xE000 + i for i, (name, _) in enumerate(ICONS)}
 

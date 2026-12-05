@@ -204,7 +204,9 @@ public sealed class SpaceStore(Db db, ServerConfig config, ActivityLog activity)
         var results = new List<PushResult>();
         using var c = db.Open();
         using var tx = c.BeginTransaction();
-        RequireMember(c, id, u.UserId, write: true, tx);
+        // People who can only view may still comment (1.2): a push of comments alone needs membership, not edit rights.
+        bool commentsOnly = request.Changes.All(ch => ch.Collection == "comments");
+        RequireMember(c, id, u.UserId, write: !commentsOnly, tx);
         long seq = (long)Db.Scalar(c, "SELECT seq FROM spaces WHERE id = $id", new { id }, tx)!;
         foreach (var ch in request.Changes)
         {

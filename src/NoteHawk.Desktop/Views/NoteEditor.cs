@@ -46,6 +46,8 @@ public sealed partial class NoteEditor : DockPanel
         _find = new FindBar(Body, Changed);
         SetDock(_find, Dock.Top);
         Children.Add(_find);
+        SetDock(_recBar, Dock.Top);
+        Children.Add(_recBar);
 
         var status = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(24, 7, 24, 7) };
         status.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
@@ -148,6 +150,9 @@ public sealed partial class NoteEditor : DockPanel
         host.Children.Add(_canvas);
         host.Children.Add(_empty);
         host.Children.Add(BuildOutlinePanel().At(1));
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _comments = new CommentsPanel(this);
+        host.Children.Add(_comments.At(2));
         Children.Add(host);
         Body.PreviewTextInput += (_, e) => { if (e.Text == "]") Dispatcher.BeginInvoke(ConvertWikiLink, DispatcherPriority.Input); };
         Body.TextChanged += (_, _) => { if (!_loading) RefreshOutlineSoon(); };
@@ -169,10 +174,12 @@ public sealed partial class NoteEditor : DockPanel
 
     public void Show(Note? note)
     {
+        if (Recorder.Recording && note != Note) StopRecording(); // the recording goes into the page it was started on
         Flush();
         // Leaving a page with removed linked items unanswered: keep their tasks in TaskHawk.
         if (Note != null && Note != note && Note.TaskLinks.Any(l => l.Orphan)) TaskHawkLink.ResolveOrphans(Note, deleteTasks: false);
         Note = note;
+        _comments?.Show(note);
         _loading = true;
         try
         {
@@ -615,8 +622,9 @@ public sealed partial class NoteEditor : DockPanel
         row.Children.Add(Cmd(Ic.Math, "Equation, like x^2 + y^2 = r^2", InsertMath));
         row.Children.Add(Ui.Separator());
         row.Children.Add(Cmd(Ic.Header, "Outline: headings in this page; jump to them and fold sections", ToggleOutline));
-        row.Children.Add(Ui.ToolButton("Drawing and ink", Ic.Ink, "Draw (coming soon)"));
-        row.Children.Add(Ui.ToolButton("Audio recording", Ic.Mic, "Record audio (coming soon)"));
+        row.Children.Add(Cmd(Ic.Ink, "Drawing: draw or write by hand with a pen, highlighter and eraser", InsertDrawing));
+        row.Children.Add(Cmd(Ic.Mic, "Record audio into this page", ToggleRecording));
+        row.Children.Add(Cmd(Ic.Comment, "Comments (Ctrl+Alt+M): comment on what's selected, or on the page", CommentOnSelection));
         bar.Child = row;
         return bar;
     }

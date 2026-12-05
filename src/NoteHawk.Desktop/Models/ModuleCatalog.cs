@@ -1,8 +1,8 @@
 namespace NoteHawk.Models;
 
 /// <summary>
-/// Every section of NoteHawk. Home and Notes have their own preview pages; everything else uses the generic
-/// ComingSoonView built from this data. Add a module here and it appears in the sidebar automatically.
+/// Every section of NoteHawk, for the sidebar and the Home and Settings descriptions. Add a module here and it
+/// appears in the sidebar automatically.
 /// </summary>
 public static class ModuleCatalog
 {
@@ -110,6 +110,7 @@ public static class ModuleCatalog
                 "Can edit or can view",
                 "Invitations to accept or decline",
                 "End-to-end encrypted",
+                "Comments on pages (people who can view can comment too)",
                 "Sync across your PCs",
                 "Works through your own NoteHawk Server",
             ],
@@ -173,7 +174,7 @@ public static class ModuleCatalog
     public static readonly ModuleInfo Search = new()
     {
         Key = "search", Title = "Search", Glyph = Ic.Search, IsComingSoon = false,
-        Tagline = "Search every title, page and tag.",
+        Tagline = "Search every title, page and tag, and the words in pictures and PDFs.",
     };
 
     public static IEnumerable<ModuleInfo> All => Sidebar.Append(Settings).Append(Search);

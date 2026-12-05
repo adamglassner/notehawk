@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 (2026-12-05)
+
+Everything that was still "coming soon": drawings, audio recordings, search inside pictures and PDFs, a web clipper and comments.
+
+- **Drawings:** the pen button adds a drawing sheet to the page. Draw or write by hand with five pen colors, a highlighter and an eraser; undo, clear, and drag the bottom edge to make it taller. Drawings sync with the page and come out as pictures when you print or export to Word and PDF.
+- **Audio recordings:** the microphone button records into the page (with a timer, Stop and Cancel). Recordings play right in the page with a seek bar, are shrunk to .m4a where Windows can, and sync like attached files. Right-click one to save a copy.
+- **Search inside pictures and PDFs:** NoteHawk reads the words in your pictures and in attached PDFs with Windows' own text recognition, in the background, and search finds them ("Found in a picture or PDF"). What it reads stays on this PC; pages in password-protected sections aren't read.
+- **Web clipper:** Home › **Clip web page**, the New note menu, or **Ctrl+Shift+W**. Paste an address (it's filled in if you just copied one) and keep the **Article** (no menus, ads or comments), the **Full page**, or a **Bookmark** with the title, summary and main picture. Pictures come along, links still work, and each clip starts with a link back to the page and gets the "web clip" tag.
+- **Comments:** select words and click the comment button (or **Ctrl+Alt+M**, or right-click › Comment on this) to comment on them, or comment on the whole page. Reply, resolve and reopen, edit or delete your own; click a comment's quote to jump to those words. Pages with open comments show a count in the page list. In shared notebooks everyone sees comments, and people who can only view can comment too (needs NoteHawk Server 1.2.0).
+- Removed the last "coming soon" buttons and placeholder pages.
+
 ## 0.7.0 (2026-12-03)
 
 Tables, code, equations and attachments; find and replace, spell check and printing; password-protected sections; your own page style, backups and keyboard shortcuts.

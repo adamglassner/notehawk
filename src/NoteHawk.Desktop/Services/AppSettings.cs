@@ -34,6 +34,8 @@ public sealed class AppSettings
 
     /// <summary>Whether the page outline panel is open.</summary>
     public bool ShowOutline { get; set; }
+    public bool ShowComments { get; set; }
+    public bool ShowResolvedComments { get; set; }
 
     /// <summary>Sidebar groups the user folded up ("favorites", "searches", "stack:Work"…).</summary>
     public List<string> CollapsedSidebar { get; set; } = [];

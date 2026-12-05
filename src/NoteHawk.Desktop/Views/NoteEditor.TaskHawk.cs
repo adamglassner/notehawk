@@ -81,6 +81,7 @@ public sealed partial class NoteEditor
             menu.Items.Add(mi);
         }
         AddExtraItems(menu);
+        menu.Items.Add(NotesView.Item(Ic.CommentAdd, Body.Selection.IsEmpty ? "Comment on this page" : "Comment on this", CommentOnSelection));
         var p = ParagraphAt(Mouse.GetPosition(Body)) ?? Body.CaretPosition.Paragraph;
         if (Note != null && TaskHawkLink.On && p != null && TaskHawkLink.Items(ParagraphsWithFolded()).FirstOrDefault(i => i.Paragraph == p) is { } item)
         {
